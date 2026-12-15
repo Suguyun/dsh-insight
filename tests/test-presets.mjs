@@ -19,6 +19,7 @@ try {
 let route = null;
 const ctx = {
   effect: (fn) => { fn(); },
+  on: () => () => {},
   webServer: { register: (r) => { route = r; return () => {}; } },
   get: (n) => (n === "llm" || n === "agentDefaultModel" ? {} : undefined),
 };

@@ -3,6 +3,24 @@
 本项目 fork 自 [stuarthu/dsh-chrome](https://github.com/stuarthu/dsh-chrome) v0.1.3（MIT）。
 以下记录本 fork 相对上游的全部变更。
 
+## 0.1.16
+
+### 修复
+
+- **升级到 DSH 0.2.2+ / 0.3 后，划词解读报「解读失败：HTTP 403」。** 新的
+  `dsh-host-webserver` 会对**所有**匹配到的路由做 Host/Origin 准入，默认
+  `auth: "required"`；扩展后台的请求带 `Origin: chrome-extension://<id>`、又不带
+  登录 cookie，被 Connection 的来源围栏直接拒成 403（纯文本 `forbidden`，所以
+  扩展侧只能显示状态码）。旧注释里「精确路由不在围栏内」的前提已经失效。
+- 宿主插件现在把自己的 `/dsh-insight` 路由声明为 `auth: "anonymous"`，并以
+  `prepend` 方式挂一个 `webserver/authorize` 钩子：只有**路径是 `/dsh-insight`、
+  Origin 是浏览器扩展 scheme（`chrome-extension:` / `moz-extension:` / `safari-web-extension:`）、
+  socket 是回环地址**时才返回 `{ kind: "allow" }`；其他来源、其他路径一律交还
+  Connection 处理（web 来源仍按原策略被拒）。
+- 测试：`test-host-mt` 补了 7 条准入断言（匿名声明、钩子 prepend、Chrome/Firefox
+  扩展来源放行、别的路径不插手、非扩展来源交还、非回环 socket 不放行）；`test-presets`
+  的 ctx 打桩补上 `on`。全套在可解析 dsh 的条件下 21 套件全过、**385** 项断言。
+
 ## 0.1.15
 
 ### 变更

@@ -4,10 +4,15 @@
 // （外加页面 URL/标题）POST 过来，这里用 dsh 自己的 llm 服务生成解读，把纯文本
 // 回给扩展。
 //
-// 为什么是精确路由而不是 /api：webServer 的精确路由不在 Connection 的
-// Host/Origin 与 cookie 围栏之内（dsh-restart-button 就是这么做的），所以
-// 扩展侧不需要任何鉴权，也不会碰上“第三方 iframe 带不上 SameSite cookie”的
-// 问题——这正是侧栏内嵌 dsh 界面那条路踩到的坑。
+// 为什么是精确路由而不是 /api：同样不必让扩展走 Connection 的 RPC 通道，也就
+// 不会碰上“第三方 iframe 带不上 SameSite cookie”的问题——这正是侧栏内嵌 dsh
+// 界面那条路踩到的坑。
+//
+// 注意（DSH 0.2.2+）：Connection 现在会对**所有**匹配到的路由做 Host/Origin
+// 围栏，并对默认 auth:"required" 的路由要求登录凭据；过去“精确路由不在围栏内”
+// 的前提已不成立。扩展后台的请求带 Origin: chrome-extension://<id>、且不带
+// cookie，会被统一拒成 403 forbidden。因此这里显式声明匿名访问，并在
+// webserver/authorize 上以 prepend 只为本路由放行 chrome-extension 来源。
 //
 // 不建会话、不写日志：划词解读是一次性的问答，不该污染任何会话。
 
@@ -143,11 +148,28 @@ const PRESETS = [
 ];
 
 export function apply(ctx) {
+  // 只为 /dsh-insight 放行浏览器扩展来源（chrome-extension:// 等）。prepend
+  // 保证先于 Connection 的默认围栏拿到决策权；其余来源、其余路径一律返回
+  // undefined，仍由 Connection 按原策略处理。
+  ctx.on(
+    "webserver/authorize",
+    (request) => {
+      if (request?.url?.pathname !== "/dsh-insight") return undefined;
+      if (!isExtensionOrigin(headerValue(request.headers, "origin"))) return undefined;
+      const address = request?.socket?.remoteAddress;
+      if (address !== undefined && !isLoopbackAddress(address)) return undefined;
+      return { kind: "allow" };
+    },
+    { prepend: true },
+  );
   ctx.effect(
     () =>
       ctx.webServer.register({
         kind: "exact",
         path: "/dsh-insight",
+        // 扩展来源已在上面的 authorize 钩子里单独放行；这里声明匿名，免得
+        // 默认的 required 策略还为它找登录 cookie。
+        auth: "anonymous",
         handler: (req, res) => {
           // GET = 设置页取「默认口径 + 预设」；POST = 真正解读。
           const run = req.method === "GET" ? () => metadata(res) : () => handle(ctx, req, res);
@@ -336,12 +358,32 @@ function resolveModel(ctx) {
   };
 }
 
-/** 只接受本机客户端；Origin 存在时必须与本服务同源（照抄 restart-button 的围栏）。 */
+/** 从 node 的 headers（普通对象）或 Fetch Headers 里取一个头。 */
+function headerValue(headers, name) {
+  if (headers === undefined || headers === null) return undefined;
+  if (typeof headers.get === "function") return headers.get(name) ?? undefined;
+  const value = headers[name] ?? headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function isLoopbackAddress(address) {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+/** Origin 是否来自浏览器扩展（Chromium 家族用 chrome-extension:，Firefox/Safari 各有自己的 scheme）。 */
+function isExtensionOrigin(origin) {
+  if (origin === undefined || origin === "") return false;
+  try {
+    return EXTENSION_ORIGIN_SCHEMES.has(new URL(origin).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** 只接受本机客户端；Origin 存在时必须是扩展来源或与本服务同源（照抄 restart-button 的围栏）。 */
 function isLoopbackRequest(req) {
   const address = req.socket?.remoteAddress ?? "";
-  const loopback =
-    address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
-  if (!loopback) return false;
+  if (!isLoopbackAddress(address)) return false;
   const origin = req.headers.origin;
   if (origin === undefined || origin === "") return true;
   let url;

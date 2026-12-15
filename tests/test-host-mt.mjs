@@ -18,6 +18,8 @@ try {
 
 let route = null;
 let captured = null;
+let authorizeHook = null;
+let authorizeOptions = null;
 // 注意：插件里用的是 ctx.llm 这个「服务属性」（Cordis 按 inject 注入），
 // 不是 ctx.get("llm")；两个都得给。
 const llmService = { stream: (opts) => { captured = opts; return (async function* () {
@@ -26,6 +28,10 @@ const llmService = { stream: (opts) => { captured = opts; return (async function
 })(); } };
 const ctx = {
   effect: (fn) => { fn(); },
+  on: (name, cb, options) => {
+    if (name === "webserver/authorize") { authorizeHook = cb; authorizeOptions = options; }
+    return () => {};
+  },
   webServer: { register: (r) => { route = r; return () => {}; } },
   llm: llmService,
   get: (n) => {
@@ -62,6 +68,40 @@ async function post(body) {
 
 let pass = 0, fail = 0;
 const check = (n, c, extra = "") => { if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.log(`  FAIL ${n} ${extra}`); } };
+
+console.log("0) 路由准入：扩展来源单独放行（DSH 0.2.2+ Host/Origin 围栏）");
+check("路由声明匿名访问", route.auth === "anonymous", String(route.auth));
+check("authorize 钩子已注册且 prepend", typeof authorizeHook === "function" && authorizeOptions?.prepend === true, String(authorizeOptions));
+const allowExt = authorizeHook({
+  url: new URL("http://127.0.0.1:3080/dsh-insight"),
+  headers: { origin: "chrome-extension://degkglgajhjknkcakidhckeifimiekip" },
+  socket: { remoteAddress: "127.0.0.1" },
+}, "anonymous");
+check("扩展来源放行", allowExt?.kind === "allow", JSON.stringify(allowExt));
+const allowFF = authorizeHook({
+  url: new URL("http://127.0.0.1:3080/dsh-insight"),
+  headers: { origin: "moz-extension://abc" },
+  socket: { remoteAddress: "::1" },
+}, "anonymous");
+check("Firefox 扩展来源也放行", allowFF?.kind === "allow", JSON.stringify(allowFF));
+const otherPath = authorizeHook({
+  url: new URL("http://127.0.0.1:3080/api/session"),
+  headers: { origin: "chrome-extension://degkglgajhjknkcakidhckeifimiekip" },
+  socket: { remoteAddress: "127.0.0.1" },
+}, "required");
+check("别的路径不插手", otherPath === undefined, JSON.stringify(otherPath));
+const webOrigin = authorizeHook({
+  url: new URL("http://127.0.0.1:3080/dsh-insight"),
+  headers: { origin: "https://evil.example" },
+  socket: { remoteAddress: "127.0.0.1" },
+}, "anonymous");
+check("非扩展来源交还 Connection", webOrigin === undefined, JSON.stringify(webOrigin));
+const remoteAddr = authorizeHook({
+  url: new URL("http://127.0.0.1:3080/dsh-insight"),
+  headers: { origin: "chrome-extension://degkglgajhjknkcakidhckeifimiekip" },
+  socket: { remoteAddress: "10.0.0.5" },
+}, "anonymous");
+check("非回环 socket 不放行", remoteAddr === undefined, JSON.stringify(remoteAddr));
 
 console.log("1) 单轮（无 history）—— 必须与改动前一致");
 let r = await post({ text: "选中的文字", url: "https://e.com/p", title: "T" });
