@@ -3,6 +3,15 @@
 本项目 fork 自 [stuarthu/dsh-chrome](https://github.com/stuarthu/dsh-chrome) v0.1.3（MIT）。
 以下记录本 fork 相对上游的全部变更。
 
+## 0.2.2
+
+### 修复
+
+- **内置 API 地址填裸域名时，只挂载 `/v1/chat/completions` 的 OpenAI 兼容网关（如内网 `llmapi`）会报 HTTP 404。**
+  现在首次请求返回 404 且路径未带 `/v1` 时，会自动用同一请求体与鉴权重试一次
+  `/v1/chat/completions`；非 404 不重试，已是 `/v1` 路径也不重复请求。
+  `tests/test-api.mjs` 增至 44 项断言覆盖回退、两次 404、非 404 不重试与鉴权一致。
+
 ## 0.2.1
 
 ### 改进

@@ -71,6 +71,7 @@ Built-ins are **editable** (edits are stored as an override layer and can be res
 The settings page has a **Model service** section. The interpretation engine can be **Auto** (use the built-in API when an API key is set, otherwise local DSH), **Built-in API**, or **Local DSH**. With an OpenAI-compatible base URL, key and model name filled in, the extension calls `<base>/chat/completions` itself — no running `dsh web` needed.
 
 - Fill in the base URL (`https://api.deepseek.com` or `https://xxx/v1`); `/chat/completions` is appended automatically, and an already-complete endpoint is used as-is. Only http/https is accepted.
+- If a bare-host URL returns 404, the request is retried once at `/v1/chat/completions` with the same body and auth, covering gateways mounted only under `/v1`.
 - The API key lives only in local `chrome.storage.local` and is sent directly to your provider — there is no proxy server and no telemetry.
 - Requests mirror the dsh path: `system` (current preset) + selection prompt + up to 16 follow-up turns; `max_tokens = 4000`, a 120-second timeout, and a truncation note appended when `finish_reason=length`.
 - Built-in presets (`presets.js`) are bundled with the extension, so the settings page works offline and no longer fetches presets from the host.
@@ -228,7 +229,7 @@ cd dsh-insight
 node tests/run.mjs      # or: npm test
 ```
 
-`tests/` holds 22 self-contained suites (**461** assertions when all run; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, the built-in API engine, capture redaction and the installer's target layout.
+`tests/` holds 22 self-contained suites (**466** assertions when all run; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, the built-in API engine, capture redaction and the installer's target layout.
 
 Each suite ships its own DOM / chrome API stubs and imports repository sources directly — no build step. `test-host-mt` and `test-presets` exercise `host/insight.js` and need dsh's `@deepseek-ai/dsh-llm` to resolve; in a bare clone they print `SKIP` and count as skipped rather than failing.
 

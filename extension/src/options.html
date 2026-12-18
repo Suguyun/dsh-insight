@@ -45,7 +45,8 @@
             <p class="hint">
               填基础地址即可（如 <code>https://api.deepseek.com</code> 或
               <code>https://xxx/v1</code>），会自动补上 <code>/chat/completions</code>；
-              已经是完整端点则原样使用。只接受 http/https。
+              已经是完整端点则原样使用。裸域名若返回 404，会自动再试
+              <code>/v1/chat/completions</code>。只接受 http/https。
             </p>
           </div>
           <div class="field">

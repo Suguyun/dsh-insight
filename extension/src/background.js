@@ -224,6 +224,20 @@ function chatCompletionsUrl(raw) {
   return url.href;
 }
 
+/**
+ * 一些 OpenAI 兼容网关（如内网 llmapi）只挂 `/v1/chat/completions`，
+ * 填裸域名会被补成 `/chat/completions` 而 404。这里给出「先原样、404 再试 /v1」的候选列表。
+ */
+function chatCompletionsCandidates(raw) {
+  const primary = chatCompletionsUrl(raw);
+  if (primary === undefined) return [];
+  const url = new URL(primary);
+  if (url.pathname.endsWith("/v1/chat/completions")) return [primary];
+  const retry = new URL(primary);
+  retry.pathname = url.pathname.replace(/\/chat\/completions$/, "/v1/chat/completions");
+  return [primary, retry.href];
+}
+
 // ---- 划词解读 ----
 
 // 只取 origin：路由是本机精确路由，token 之类的查询串不参与。
@@ -283,8 +297,8 @@ async function interpretSelection(input) {
 async function requestApi(input, systemRaw) {
   if (apiKey === "") return { ok: false, error: "未配置 API Key：打开扩展设置 → 模型服务填写" };
   if (apiModel === "") return { ok: false, error: "未配置模型名：打开扩展设置 → 模型服务填写" };
-  const endpoint = chatCompletionsUrl(apiUrl);
-  if (endpoint === undefined) {
+  const endpoints = chatCompletionsCandidates(apiUrl);
+  if (endpoints.length === 0) {
     return { ok: false, error: "API 地址无效：请填写 http(s) 开头的地址" };
   }
 
@@ -305,22 +319,29 @@ async function requestApi(input, systemRaw) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const requestBody = JSON.stringify({
+    model: apiModel,
+    messages,
+    max_tokens: MAX_TOKENS,
+    stream: false,
+  });
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: apiModel,
-        messages,
-        max_tokens: MAX_TOKENS,
-        stream: false,
-      }),
-      signal: controller.signal,
-    });
-    const payload = await response.json().catch(() => null);
+    let response = null;
+    let payload = null;
+    for (const endpoint of endpoints) {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: requestBody,
+        signal: controller.signal,
+      });
+      payload = await response.json().catch(() => null);
+      // 仅当路径未带 /v1 且返回 404 时，再试一次 /v1/chat/completions。
+      if (response.status !== 404 || endpoint === endpoints[endpoints.length - 1]) break;
+    }
     if (!response.ok) {
       const detail =
         typeof payload?.error?.message === "string"

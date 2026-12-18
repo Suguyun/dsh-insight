@@ -162,6 +162,46 @@ check("finish_reason=length 追加截断提示", reply?.ok === true && reply.tex
 reply = await failWith(async () => { throw new TypeError("Failed to fetch"); });
 check("网络异常", reply?.ok === false && /连不上模型接口（.*Failed to fetch）/.test(reply.error), reply?.error);
 
+console.log("6b) 裸域名 404 自动回退 /v1/chat/completions");
+const bare = async (status1, status2) => {
+  reset({ insight_engine: "api", insight_api_url: "http://gw.example.com", insight_api_key: "sk", insight_api_model: "m" });
+  let n = 0;
+  fetchImpl = async () => {
+    n++;
+    const status = n === 1 ? status1 : status2;
+    return status === 200
+      ? { ok: true, status, json: async () => ({ choices: [{ message: { content: "OK" }, finish_reason: "stop" }] }) }
+      : { ok: false, status, json: async () => null };
+  };
+  reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+  fetchImpl = null;
+  return { reply, calls: [...fetches] };
+};
+let b = await bare(404, 200);
+check(
+  "404 → 重试 /v1/chat/completions 并成功",
+  b.reply?.ok === true && b.reply.text === "OK" && b.calls.length === 2 &&
+    b.calls[0].url === "http://gw.example.com/chat/completions" &&
+    b.calls[1].url === "http://gw.example.com/v1/chat/completions",
+  JSON.stringify({ reply: b.reply, urls: b.calls.map((c) => c.url) }),
+);
+check(
+  "两次请求体与鉴权一致",
+  b.calls[0]?.body?.model === "m" && b.calls[0]?.headers.authorization === "Bearer sk" &&
+    JSON.stringify(b.calls[0]?.body) === JSON.stringify(b.calls[1]?.body) &&
+    b.calls[1]?.headers.authorization === "Bearer sk",
+);
+b = await bare(404, 404);
+check("两次都 404 时返回错误", b.reply?.ok === false && b.reply.error === "模型接口错误（HTTP 404）" && b.calls.length === 2, JSON.stringify(b.reply));
+b = await bare(500, 200);
+check("非 404 不重试", b.reply?.ok === false && b.calls.length === 1, JSON.stringify({ reply: b.reply, n: b.calls.length }));
+reset({ insight_engine: "api", insight_api_url: "http://gw.example.com/v1", insight_api_key: "sk", insight_api_model: "m" });
+let hits = 0;
+fetchImpl = async () => { hits++; return { ok: false, status: 404, json: async () => null }; };
+reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+fetchImpl = null;
+check("已是 /v1 路径时 404 不重复请求", hits === 1 && reply?.ok === false, `hits=${hits}`);
+
 console.log("7) 引擎选择：显式 api 缺 key 不回退 dsh；显式 dsh 有 key 也不走 API");
 reset({ insight_engine: "api", insight_api_url: "https://api.deepseek.com", insight_api_model: "m" });
 reply = await send({ type: "interpret", text: "X", url: "", title: "" });
