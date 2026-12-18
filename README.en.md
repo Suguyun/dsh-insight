@@ -1,5 +1,8 @@
 # dsh-insight
 
+[![Latest release](https://img.shields.io/github/v/release/Suguyun/dsh-insight)](https://github.com/Suguyun/dsh-insight/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **A browser companion for dsh (DeepSeek Harness).** Select any text on a page and get an instant interpretation, then keep discussing it in the side panel — while giving the dsh agent eyes and hands on the browser: read pages, click, capture traffic, open tabs.
 
 ![side panel](docs/screenshot.png)
@@ -87,7 +90,8 @@ Traffic capture uses CDP and **redacts credentials by default** (`redactCredenti
 
 ## Layout
 
-Both halves are required:
+The extension handles selection, the side panel, the floating card and settings; the host half provides the local dsh bridge and agent tools.
+For **Built-in API** selection interpretation, the extension alone is enough; install the host half when you want the Local DSH engine or `browser_*` tools.
 
 | Path | Role |
 | --- | --- |
@@ -101,7 +105,7 @@ Protocol details: `docs/bridge-protocol.md` (Chinese).
 
 ## Requirements
 
-- A running dsh with the web profile enabled (default `http://127.0.0.1:3080`)
+- Built-in API mode only needs a browser; the Local DSH engine and `browser_*` tools need a running dsh with the web profile enabled (default `http://127.0.0.1:3080`)
 - Node.js ≥ 18 and pnpm (`dsh plugin` shells out to it)
 - Chrome or Edge ≥ 118
 
@@ -129,7 +133,7 @@ dsh plugin --profile web add ./dsh-insight
 
 **Option A — use the release package (no CLI needed)**
 
-Download `dsh-insight-<version>.zip` from [Releases](https://github.com/Suguyun/dsh-insight/releases) and unzip it into a directory you will **keep in place** (`manifest.json` sits at the root of the unzipped folder).
+Download `dsh-insight-<version>.zip` from the [latest release](https://github.com/Suguyun/dsh-insight/releases/latest) and unzip it into a directory you will **keep in place** (`manifest.json` sits at the root of the unzipped folder).
 
 **Option B — CLI**
 

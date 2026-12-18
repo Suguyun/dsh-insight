@@ -1,5 +1,8 @@
 # dsh-insight
 
+[![Latest release](https://img.shields.io/github/v/release/Suguyun/dsh-insight)](https://github.com/Suguyun/dsh-insight/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **dsh（DeepSeek Harness）的浏览器伴侣。** 在网页上选中任意一段文字即时解读，并在侧栏就这段解读继续追问；同时把浏览器交给 dsh 智能体 —— 读页面、点击、抓包、开标签页。
 
 ![侧栏](docs/screenshot.png)
@@ -87,7 +90,8 @@
 
 ## 组成
 
-两个半边，缺一不可：
+扩展本体负责划词、侧栏、浮窗与设置；宿主半边负责本机 dsh 桥接与智能体工具。
+只用「内置 API」做划词解读时，**只装扩展也能用**；要连本机 dsh 或让智能体驱动浏览器，再装宿主半边。
 
 | 路径 | 作用 |
 | --- | --- |
@@ -101,7 +105,7 @@
 
 ## 环境要求
 
-- 一个跑得起来的 dsh，且启用了 web profile（默认 `http://127.0.0.1:3080`）
+- 用内置 API 模式时只需浏览器；用本机 DSH 引擎或 `browser_*` 工具时，需要一个跑得起来的 dsh，且启用了 web profile（默认 `http://127.0.0.1:3080`）
 - Node.js ≥ 18，以及 pnpm（`dsh plugin` 依赖它）
 - Chrome 或 Edge ≥ 118
 
@@ -129,7 +133,7 @@ dsh plugin --profile web add ./dsh-insight
 
 **方式 A：用发布包（不需要命令行）**
 
-从 [Releases](https://github.com/Suguyun/dsh-insight/releases) 下载 `dsh-insight-<版本>.zip`，解压到一个**固定不动**的目录（`manifest.json` 就在解压出的那一层）。
+从 [最新版 Releases](https://github.com/Suguyun/dsh-insight/releases/latest) 下载 `dsh-insight-<版本>.zip`，解压到一个**固定不动**的目录（`manifest.json` 就在解压出的那一层）。
 
 **方式 B：命令行**
 
@@ -158,7 +162,7 @@ npx github:Suguyun/dsh-insight install
 
 - 划词解读默认会把**选区文本 + 页面 URL / 标题** POST 到 `{你的 dsh}/dsh-insight`，由 dsh 用它自己配置的模型生成解读；切换为「内置 API」引擎后，扩展会直接 POST 到你填写的模型服务地址。这段文本是否离开你的机器，取决于你选的模型服务商（dsh 的或扩展设置里的）。
 - 「模型服务」里的 API Key 只存在本机 `chrome.storage.local`，只随解读请求发给上面的 API 地址，扩展没有自己的中转服务器，也没有任何遥测。
-- 扩展自身的对外请求**只有两类，且都指向本机**：你配置的 dsh 地址（默认 `127.0.0.1:3080`），以及跨扩展页面回退用的 CDP 端点 `127.0.0.1:9222`。没有遥测，没有第三方端点。
+- 扩展自身的对外请求只有：你配置的 dsh 地址（默认 `127.0.0.1:3080`）、你配置的模型 API 地址，以及跨扩展页面回退用的 CDP 端点 `127.0.0.1:9222`。没有遥测，没有第三方端点。
 - **页面自动注入默认关闭**（两层都关：宿主不挂载 + 扩展推送开关默认 `false`）。开启后你浏览的页面正文会进模型上下文，是否接受请自行判断。
 - 抓包默认脱敏；要抓未脱敏的原始流量需在 `cordis.patch.yml` 里显式把 `redactCredentials` 设为 `false`。
 
