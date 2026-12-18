@@ -5,7 +5,7 @@
 
 **A browser companion for dsh (DeepSeek Harness).** Select text for an instant interpretation, follow up in the side panel, and give the dsh agent eyes and hands in the browser: read pages, click, capture traffic and open tabs.
 
-![side panel](docs/screenshot.png)
+<img src="docs/screenshot.png" alt="side panel" width="360" />
 
 ## Features
 

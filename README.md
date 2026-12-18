@@ -5,7 +5,7 @@
 
 **dsh（DeepSeek Harness）的浏览器伴侣。** 在网页上选词即时解读、在侧栏继续追问，并让 dsh 智能体读页面、点击、抓包、开标签页。
 
-![侧栏](docs/screenshot.png)
+<img src="docs/screenshot.png" alt="侧栏" width="360" />
 
 ## 功能
 
