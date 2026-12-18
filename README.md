@@ -72,6 +72,7 @@
 
 - 地址填基础地址即可（如 `https://api.deepseek.com` 或 `https://xxx/v1`），扩展自动补 `/chat/completions`；已经是完整端点则原样使用，只接受 http/https。
 - 若填入裸域名且首次返回 404，会自动再用同一请求重试一次 `/v1/chat/completions`，兼容只挂 `/v1` 的网关。
+- 部分网关的来源围栏会拒绝浏览器扩展带上的 `Origin: chrome-extension://…`（403 空响应）。扩展会按你填写的 API origin 动态注册一条 `declarativeNetRequest` 规则，仅对该地址移除 `Origin` 请求头。
 - API Key 只保存在本机 `chrome.storage.local`，随请求直接发给你的服务商，不经过扩展自身的服务器。
 - 请求形状与走 dsh 时一致：`system`（当前解读口径）+ 划词提示 + 最多 16 轮追问历史；`max_tokens = 4000`，120 秒超时，`finish_reason=length` 时自动追加截断提示。
 - 内置口径（`presets.js`）直接随扩展打包，设置页**离线也能用**，不再向 host 请求预设。
@@ -167,6 +168,7 @@ npx github:Suguyun/dsh-insight install
 | --- | --- |
 | `sidePanel` | 侧栏本身 |
 | `storage` | 保存设置与最近一次解读 |
+| `declarativeNetRequest` | 按配置的 API origin 移除出站请求的 `Origin` 头，兼容拒绝扩展来源的网关 |
 | `tabs` / `activeTab` | 列出标签页、读取活动标签页 |
 | `scripting` | 注入脚本读取正文与链接、执行点击 |
 | `webNavigation` | 标签切换 / 导航 / SPA 路由变化时推送页面变化 |
@@ -234,7 +236,7 @@ cd dsh-insight
 node tests/run.mjs      # 或 npm test
 ```
 
-`tests/` 下是 22 个自包含套件（装好 dsh 时全部运行、合计 **466** 项断言；`test-host-mt` 与 `test-presets` 需要装好 dsh 才会跑，裸克隆里自动 SKIP），覆盖「划词不自动发请求」、侧栏开合闸门、孤儿脚本守卫、侧栏视图与追问、Markdown 渲染、设置页、口径预设、内置 API 引擎、抓包脱敏、安装器目录层级等。
+`tests/` 下是 22 个自包含套件（装好 dsh 时全部运行、合计 **475** 项断言；`test-host-mt` 与 `test-presets` 需要装好 dsh 才会跑，裸克隆里自动 SKIP），覆盖「划词不自动发请求」、侧栏开合闸门、孤儿脚本守卫、侧栏视图与追问、Markdown 渲染、设置页、口径预设、内置 API 引擎、抓包脱敏、安装器目录层级等。
 
 每个套件自带 DOM / chrome API 打桩并直接 import 仓库源码，不需要构建。其中 `test-host-mt` 与 `test-presets` 直接测 `host/insight.js`，需要能解析到 dsh 的 `@deepseek-ai/dsh-llm`；裸克隆里它们会打印 `SKIP` 并计为跳过，而不是失败。
 

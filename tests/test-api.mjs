@@ -2,6 +2,7 @@
 // 覆盖：引擎选择（auto/api/dsh）、端点规范化、消息拼装、错误映射、状态文案。
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC_DIR = join(REPO_ROOT, "extension", "src");
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -16,6 +17,8 @@ const fetches = [];
 const apiReply = async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "REPLY" }, finish_reason: "stop" }] }) });
 const dshReply = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, text: "REPLY" }) });
 let fetchImpl = null;
+let dynamicRules = [];
+let dnrUpdates = 0;
 const reg = (n) => ({ addListener: (fn) => { (listeners[n] ||= []).push(fn); }, removeListener: () => {} });
 const lazy = (p) => new Proxy(function () {}, { apply: () => Promise.resolve(undefined), get: (_t, k) => (k === "then" ? undefined : lazy(`${p}.${String(k)}`)) });
 const defined = {
@@ -28,6 +31,13 @@ const defined = {
   scripting: { executeScript: async () => [] },
   runtime: { onConnect: reg("runtime.onConnect"), onMessage: reg("runtime.onMessage"), onInstalled: reg("runtime.onInstalled"), sendMessage: async () => ({}), getURL: (p) => `chrome-extension://x/${p}` },
   sidePanel: { setPanelBehavior: async () => undefined },
+  declarativeNetRequest: {
+    updateDynamicRules: async ({ removeRuleIds = [], addRules = [] } = {}) => {
+      dnrUpdates++;
+      for (const id of removeRuleIds) dynamicRules = dynamicRules.filter((r) => r.id !== id);
+      dynamicRules.push(...addRules);
+    },
+  },
   debugger: { attach: async () => {}, sendCommand: async () => ({}), detach: async () => {}, onEvent: reg("d") },
 };
 function wrap(o, p) { return new Proxy(o, { get(t, k) { if (typeof k === "symbol") return t[k];
@@ -242,6 +252,64 @@ panelMsgs.length = 0;
 for (const fn of listeners["storage.onChanged"] || []) fn({ unrelated_key: { newValue: 1 } }, "local");
 await tick(30);
 check("无关设置变更不触发状态广播", panelMsgs.length === 0, JSON.stringify(panelMsgs));
+
+console.log("9) 网关来源围栏：按配置的 API origin 用 DNR 移除 Origin");
+const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "extension", "manifest.json"), "utf8"));
+check("manifest 申请 declarativeNetRequest 权限", manifest.permissions.includes("declarativeNetRequest"));
+const originRe = (url) => {
+  const u = new URL(url);
+  return `^${u.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`;
+};
+reset({
+  insight_engine: "api",
+  insight_api_url: "http://llmapi.bilibili.co/v1",
+  insight_api_key: "sk",
+  insight_api_model: "m",
+});
+reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+let rule = dynamicRules.find((r) => r.id === 1);
+check("llmapi 规则已安装且只保留一条", dynamicRules.length === 1 && rule?.condition?.regexFilter === originRe("http://llmapi.bilibili.co/v1"), JSON.stringify(dynamicRules));
+check(
+  "规则动作是移除请求头 origin（xmlhttprequest）",
+  rule?.action?.type === "modifyHeaders" &&
+    rule?.action?.requestHeaders?.some((h) => h.header === "origin" && h.operation === "remove") &&
+    rule?.condition?.resourceTypes?.includes("xmlhttprequest"),
+  JSON.stringify(rule),
+);
+const llmapiRe = new RegExp(rule.condition.regexFilter);
+check(
+  "规则只匹配配置的 origin（含端口/路径边界）",
+  llmapiRe.test("http://llmapi.bilibili.co/v1/chat/completions") &&
+    !llmapiRe.test("http://llmapi.bilibili.co.evil.com/v1/chat/completions") &&
+    !llmapiRe.test("http://llmapiXbilibiliXco/v1/chat/completions") &&
+    !llmapiRe.test("https://other.example.com/v1/chat/completions"),
+);
+const prevUpdates = dnrUpdates;
+reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+check("同一 origin 重复请求不重复改写规则", dnrUpdates === prevUpdates, `${prevUpdates} → ${dnrUpdates}`);
+reset({
+  insight_engine: "api",
+  insight_api_url: "http://127.0.0.1:8080/v1",
+  insight_api_key: "sk",
+  insight_api_model: "m",
+});
+reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+rule = dynamicRules.find((r) => r.id === 1);
+check("API 地址切换后旧规则被替换", dynamicRules.length === 1 && rule?.condition?.regexFilter === originRe("http://127.0.0.1:8080/v1"), JSON.stringify(dynamicRules));
+const localRe = new RegExp(rule.condition.regexFilter);
+check("带端口的 origin 精确匹配（不同端口不匹配）", localRe.test("http://127.0.0.1:8080/chat/completions") && !localRe.test("http://127.0.0.1:9090/chat/completions") && !localRe.test("http://127.0.0.1:80800/x"));
+reset({ insight_engine: "api", insight_api_url: "ftp://bad.example.com", insight_api_key: "sk", insight_api_model: "m" });
+reply = await send({ type: "interpret", text: "X", url: "", title: "" });
+check("非法 API 地址移除全部动态规则", dynamicRules.length === 0, JSON.stringify(dynamicRules));
+const beforeChange = dnrUpdates;
+changed({ insight_engine: "api", insight_api_url: "https://changed.example.com/v1", insight_api_key: "sk", insight_api_model: "m" });
+await tick(30);
+rule = dynamicRules.find((r) => r.id === 1);
+check(
+  "设置变更触发规则同步（无需发请求）",
+  dnrUpdates === beforeChange + 1 && dynamicRules.length === 1 && rule?.condition?.regexFilter === originRe("https://changed.example.com/v1"),
+  JSON.stringify({ dnrUpdates, beforeChange, dynamicRules }),
+);
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

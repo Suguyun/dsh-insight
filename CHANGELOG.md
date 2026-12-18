@@ -3,6 +3,16 @@
 本项目 fork 自 [stuarthu/dsh-chrome](https://github.com/stuarthu/dsh-chrome) v0.1.3（MIT）。
 以下记录本 fork 相对上游的全部变更。
 
+## 0.2.3
+
+### 修复
+
+- **来源围栏拒绝 `chrome-extension://` Origin 的网关（如内网 `llmapi`）会返回 403 空响应。**
+  扩展现在申请 `declarativeNetRequest` 权限，并按设置里填写的 API origin 动态维护一条规则，
+  在请求发出前移除 `Origin` 请求头；规则只匹配该 origin（含端口），不会波及其他站点，
+  更换 API 地址或改为非法地址时同步更新/清除。
+  `tests/test-api.mjs` 增加 9 项断言（共 53 项），覆盖规则内容、origin 精确匹配、切换与清除。
+
 ## 0.2.2
 
 ### 修复

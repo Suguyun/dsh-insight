@@ -47,6 +47,7 @@ let engineChoice = "auto";
 let apiUrl = DEFAULT_API_URL;
 let apiKey = "";
 let apiModel = DEFAULT_API_MODEL;
+let apiOriginRuleKey = null;
 let ws = null;
 let wsRetry = 2000;
 let reconnectTimer = null;
@@ -193,6 +194,7 @@ async function loadSettings() {
     typeof stored.insight_api_model === "string" && stored.insight_api_model.trim() !== ""
       ? stored.insight_api_model.trim()
       : DEFAULT_API_MODEL;
+  await syncApiOriginRule();
 }
 
 /** 当前生效的解读引擎：显式选择优先；auto 看有没有配置 API Key。 */
@@ -236,6 +238,54 @@ function chatCompletionsCandidates(raw) {
   const retry = new URL(primary);
   retry.pathname = url.pathname.replace(/\/chat\/completions$/, "/v1/chat/completions");
   return [primary, retry.href];
+}
+
+// 一些网关（如内网 llmapi）的来源围栏会拒绝带 `Origin: chrome-extension://…`
+// 的跨源请求（403 空响应）。扩展 service worker 的 fetch 无法手动去掉 Origin，
+// 只能借 declarativeNetRequest 的 modifyHeaders 在出站前移除；规则仅匹配用户
+// 配置的 API origin，不波及其他站点。
+const API_ORIGIN_RULE_ID = 1;
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 由 API 地址生成「移除 Origin」的 DNR 规则；地址非法时返回 undefined。 */
+function apiOriginRule(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  return {
+    id: API_ORIGIN_RULE_ID,
+    priority: 1,
+    action: {
+      type: "modifyHeaders",
+      requestHeaders: [{ header: "origin", operation: "remove" }],
+    },
+    condition: {
+      regexFilter: `^${escapeRegExp(url.origin)}/`,
+      resourceTypes: ["xmlhttprequest"],
+    },
+  };
+}
+
+/** 让动态规则与当前 API origin 保持一致；origin 没变时不重复调用 Chrome API。 */
+async function syncApiOriginRule() {
+  const dnr = chrome.declarativeNetRequest;
+  if (!dnr?.updateDynamicRules) return;
+  const rule = apiOriginRule(apiUrl);
+  const key = rule ? rule.condition.regexFilter : "";
+  if (key === apiOriginRuleKey) return;
+  const options = { removeRuleIds: [API_ORIGIN_RULE_ID] };
+  if (rule) options.addRules = [rule];
+  try {
+    await dnr.updateDynamicRules(options);
+    apiOriginRuleKey = key;
+  } catch {}
 }
 
 // ---- 划词解读 ----
