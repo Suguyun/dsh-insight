@@ -43,18 +43,14 @@ globalThis.chrome = {
     onChanged: { addListener() {} },
   },
 };
-globalThis.fetch = async () => ({
-  ok: true, status: 200,
-  json: async () => ({
-    ok: true, maxSystem: 4000, defaultSystem: "HOST_DEFAULT",
-    presets: [
-      { id: "default", name: "默认解读", system: "HOST_DEFAULT" },
-      { id: "tldr", name: "一句话讲清", system: "TLDR_TEXT" },
-    ],
-  }),
-});
+let fetchCalls = 0;
+globalThis.fetch = async () => {
+  fetchCalls += 1;
+  throw new Error("设置页的内置口径来自本地 presets.js，不应再请求 host");
+};
 
 const URL_ = pathToFileURL(`${SRC_DIR}/options.js`).href;
+const presets = await import(pathToFileURL(`${SRC_DIR}/presets.js`).href);
 await import(URL_);
 await new Promise((r) => setTimeout(r, 80));
 
@@ -70,7 +66,10 @@ console.log("0) 旧值 auto 归一：设置页显示成 click");
 check("旧值 auto 回显为 click", el("mode").value === "click", el("mode").value);
 
 console.log("1) 初始下拉（内置 + 新建项）");
-check("含 default/tldr/新建", JSON.stringify(optionValues()) === JSON.stringify(["default","tldr","__new__"]), JSON.stringify(optionValues()));
+const BUILTIN_IDS = presets.PRESETS.map((p) => p.id);
+check("6 套内置口径齐全 + 新建项", JSON.stringify(optionValues()) === JSON.stringify([...BUILTIN_IDS, "__new__"]), JSON.stringify(optionValues()));
+check("离线可用：没有向 host 取预设", fetchCalls === 0 && !el("status").textContent.includes("取不到预设"), `fetch=${String(fetchCalls)} status=${el("status").textContent}`);
+check("默认口径内容来自本地 presets.js", el("system").value === (presets.DEFAULT_SYSTEM ?? presets.PRESETS[0].system), el("system").value.slice(0, 40));
 
 console.log("2) 编辑内置「默认解读」并保存");
 el("system").value = "MY_EDITED_DEFAULT";
@@ -93,9 +92,10 @@ check("切到 B 时 insight_system=BBB", store.insight_system === "BBB", store.i
 check("下拉含两个自定义", optionLabels().includes("我的口径A") && optionLabels().includes("我的口径B"));
 
 console.log("4) 切换回内置 tldr");
+const TLDR_TEXT = presets.PRESETS.find((p) => p.id === "tldr").system;
 el("preset").value = "tldr"; el("preset").fire("change");
 await new Promise((r) => setTimeout(r, 20));
-check("编辑器载入 host 原文", el("system").value === "TLDR_TEXT", el("system").value);
+check("编辑器载入内置原文", el("system").value === TLDR_TEXT, String(el("system").value.length));
 check("名称框对内置禁用", el("presetName").disabled === true);
 check("删除按钮对内置禁用", el("deletePreset").disabled === true);
 
@@ -114,6 +114,53 @@ el("deletePreset").fire("click");
 await new Promise((r) => setTimeout(r, 30));
 check("只剩 1 条自定义", store.insight_custom?.length === 1, JSON.stringify(store.insight_custom));
 check("选中回到 default", store.insight_preset === "default", store.insight_preset);
+
+console.log("7) 模型服务默认值");
+check("默认引擎 auto", el("engine").value === "auto", el("engine").value);
+check("默认 API 地址", el("apiUrl").value === presets.DEFAULT_API_URL, el("apiUrl").value);
+check("默认 API Key 为空", el("apiKey").value === "", JSON.stringify(el("apiKey").value));
+check("默认模型名", el("apiModel").value === presets.DEFAULT_API_MODEL, el("apiModel").value);
+
+console.log("8) 模型服务保存（trim + 落盘）");
+el("engine").value = "api";
+el("apiUrl").value = "  https://api.example.com/v1  ";
+el("apiKey").value = "  sk-abc  ";
+el("apiModel").value = "  deepseek-reasoner  ";
+el("save").fire("click");
+await new Promise((r) => setTimeout(r, 30));
+check("insight_engine 存 api", store.insight_engine === "api", store.insight_engine);
+check("insight_api_url 已 trim", store.insight_api_url === "https://api.example.com/v1", store.insight_api_url);
+check("insight_api_key 已 trim", store.insight_api_key === "sk-abc", store.insight_api_key);
+check("insight_api_model 已 trim", store.insight_api_model === "deepseek-reasoner", store.insight_api_model);
+
+console.log("9) 非法/空值回落与「全部恢复默认」不清模型配置");
+el("engine").value = "bogus";
+el("apiUrl").value = "  ";
+el("apiKey").value = "  ";
+el("apiModel").value = "";
+el("save").fire("click");
+await new Promise((r) => setTimeout(r, 30));
+check("非法引擎回落 auto", store.insight_engine === "auto", store.insight_engine);
+check("空地址回落默认", store.insight_api_url === presets.DEFAULT_API_URL, store.insight_api_url);
+check("空 Key 存成空串", store.insight_api_key === "", JSON.stringify(store.insight_api_key));
+check("空模型名回落默认", store.insight_api_model === presets.DEFAULT_API_MODEL, store.insight_api_model);
+el("engine").value = "api";
+el("apiUrl").value = "https://api.example.com/v1";
+el("apiKey").value = "sk-keep";
+el("apiModel").value = "my-model";
+el("save").fire("click");
+await new Promise((r) => setTimeout(r, 30));
+el("reset").fire("click");
+await new Promise((r) => setTimeout(r, 30));
+check(
+  "全部恢复默认不动模型配置",
+  store.insight_engine === "api" &&
+    store.insight_api_url === "https://api.example.com/v1" &&
+    store.insight_api_key === "sk-keep" &&
+    store.insight_api_model === "my-model",
+  JSON.stringify({ engine: store.insight_engine, url: store.insight_api_url, key: store.insight_api_key, model: store.insight_api_model }),
+);
+check("恢复默认后仍不回退去 fetch host 预设", fetchCalls === 0, String(fetchCalls));
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

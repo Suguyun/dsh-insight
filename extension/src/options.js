@@ -5,9 +5,15 @@
 //   划词解读  浮标文字 + 解读口径（system prompt）
 //   外观      侧栏背景色与正文字号（见 appearance.js）
 //
-// 口径的「内置文案」不在这里硬编码：从 host 的 GET /dsh-insight 取，保证文案
-// 只有 host 一处来源；真正生效的文本存成 insight_system，service worker 只管
+// 口径的「内置文案」来自打包进来的 presets.js（与 host 共用同一份源文件），
+// 设置页离线也能用；真正生效的文本存成 insight_system，service worker 只管
 // 透传，不需要知道用户选的是内置还是自定义。
+//
+// 模型服务（内置 API 直连引擎）：
+//   insight_engine      auto（有 Key 走内置 API，否则本机 DSH）/ api / dsh
+//   insight_api_url     OpenAI 兼容地址（自动补 /chat/completions）
+//   insight_api_key     API Key（只存在本机浏览器存储）
+//   insight_api_model   模型名
 //
 // 本地修改：内置口径现在也能改，并且可以建多个自定义口径。
 //   insight_overrides  内置口径 id -> 被用户改过的文案（不动 host 那一份）
@@ -23,6 +29,14 @@ import {
   loadAppearance,
   saveAppearance,
 } from "./appearance.js";
+import {
+  API_ENGINES,
+  DEFAULT_API_MODEL,
+  DEFAULT_API_URL,
+  DEFAULT_SYSTEM,
+  MAX_SYSTEM,
+  PRESETS,
+} from "./presets.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -59,40 +73,15 @@ function normalizeMode(raw) {
   return MODES.has(next) ? next : DEFAULT_MODE;
 }
 
-// host 元数据：{ presets: [{id,name,system}], defaultSystem, maxSystem }
-let meta = { presets: [], defaultSystem: "", maxSystem: 4000 };
+// 内置口径与上限随扩展打包，不再向 host 请求。
+const meta = { presets: PRESETS, defaultSystem: DEFAULT_SYSTEM, maxSystem: MAX_SYSTEM };
 
 let overrides = {}; // 内置口径 id -> 改过的文案
 let customs = []; // 自定义口径
 let presetChoice = DEFAULT_PRESET_ID;
 
-/** 把当前 dsh 地址换成 origin（预设元数据走同一条精确路由）。 */
-function originOf(raw) {
-  try {
-    return new URL(raw).origin;
-  } catch {
-    return "http://127.0.0.1:3080";
-  }
-}
-
-async function loadMeta() {
-  const stored = await chrome.storage.local.get("dsh_url");
-  const origin = originOf(stored.dsh_url || "http://127.0.0.1:3080");
-  try {
-    const response = await fetch(`${origin}/dsh-insight`, { method: "GET" });
-    const payload = await response.json();
-    if (payload?.ok === true && Array.isArray(payload.presets)) {
-      meta = payload;
-      return { ok: true };
-    }
-    return { ok: false, error: `响应异常（HTTP ${String(response.status)}）` };
-  } catch (error) {
-    return { ok: false, error: String(error?.message ?? error) };
-  }
-}
-
 function systemLimit() {
-  return Number.isFinite(meta.maxSystem) && meta.maxSystem > 0 ? meta.maxSystem : 4000;
+  return Number.isFinite(meta.maxSystem) && meta.maxSystem > 0 ? meta.maxSystem : MAX_SYSTEM;
 }
 
 // ---- 口径 ----
@@ -209,6 +198,7 @@ function setStatus(text) {
 async function persist() {
   const url = $("dshUrl").value.trim().replace(/\/+$/, "") || "http://127.0.0.1:3080";
   const label = $("label").value.trim() || DEFAULT_LABEL;
+  const engineRaw = $("engine").value;
   await chrome.storage.local.set({
     dsh_url: url,
     insight_label: label,
@@ -218,6 +208,10 @@ async function persist() {
     insight_system: effectiveText(presetChoice),
     insight_overrides: overrides,
     insight_custom: customs,
+    insight_engine: API_ENGINES.has(engineRaw) ? engineRaw : "auto",
+    insight_api_url: $("apiUrl").value.trim() || DEFAULT_API_URL,
+    insight_api_key: $("apiKey").value.trim(),
+    insight_api_model: $("apiModel").value.trim() || DEFAULT_API_MODEL,
   });
 }
 
@@ -372,6 +366,28 @@ async function load() {
   const storedUrl = await chrome.storage.local.get("dsh_url");
   $("dshUrl").value = storedUrl.dsh_url || "http://127.0.0.1:3080";
 
+  // 模型服务（内置 API 直连）
+  const storedModel = await chrome.storage.local.get([
+    "insight_engine",
+    "insight_api_url",
+    "insight_api_key",
+    "insight_api_model",
+  ]);
+  $("engine").value = API_ENGINES.has(storedModel.insight_engine)
+    ? storedModel.insight_engine
+    : "auto";
+  $("apiUrl").value =
+    typeof storedModel.insight_api_url === "string" && storedModel.insight_api_url.trim() !== ""
+      ? storedModel.insight_api_url
+      : DEFAULT_API_URL;
+  $("apiKey").value =
+    typeof storedModel.insight_api_key === "string" ? storedModel.insight_api_key : "";
+  $("apiModel").value =
+    typeof storedModel.insight_api_model === "string" &&
+    storedModel.insight_api_model.trim() !== ""
+      ? storedModel.insight_api_model
+      : DEFAULT_API_MODEL;
+
   // 划词解读
   const stored = await chrome.storage.local.get([
     "insight_label",
@@ -391,14 +407,6 @@ async function load() {
     : DEFAULT_POSITION;
   overrides = normalizeOverrides(stored.insight_overrides);
   customs = normalizeCustoms(stored.insight_custom);
-
-  const fetched = await loadMeta();
-  if (!fetched.ok) {
-    setStatus(
-      `取不到预设（${fetched.error}）—— dsh web 在跑吗？\n` +
-        "预设不可用时，自定义口径仍然可以编辑和保存。",
-    );
-  }
 
   // 兼容旧版：以前只有一个固定 id 为 "custom" 的槽，把它的文案搬成一个自定义口径。
   // 迁移会立刻落盘（也要把 insight_preset 从 "custom" 改写成新 id），否则下次打开

@@ -19,6 +19,42 @@
     </section>
 
     <section>
+      <h2>模型服务</h2>
+      <p class="hint">
+        划词解读默认走运行中的 <code>dsh</code>。也可以直接让扩展调用 OpenAI
+        兼容接口（<code>POST /chat/completions</code>），不依赖本机 dsh，Host 没开时也能用。
+      </p>
+
+      <label for="engine">解读引擎</label>
+      <select id="engine">
+        <option value="auto">自动（配置了 API Key 用内置 API，否则本机 DSH）</option>
+        <option value="api">内置 API（不依赖本机 DSH）</option>
+        <option value="dsh">本机 DSH（原逻辑）</option>
+      </select>
+      <p class="hint">
+        选「内置 API」又没有填 Key 时会直接报错提示，不会悄悄回落去调本机 dsh。
+      </p>
+
+      <label for="apiUrl">API 地址</label>
+      <input id="apiUrl" type="text" spellcheck="false" placeholder="https://api.deepseek.com" />
+      <p class="hint">
+        OpenAI 兼容地址：填基础地址即可（如 <code>https://api.deepseek.com</code> 或
+        <code>https://xxx/v1</code>），扩展会自动补上 <code>/chat/completions</code>；
+        已经是完整端点则原样使用。只接受 http/https。
+      </p>
+
+      <label for="apiKey">API Key</label>
+      <input id="apiKey" type="password" autocomplete="off" spellcheck="false" />
+      <p class="hint">
+        只保存在本机浏览器存储里，划词时直接随请求发给上面的地址，不经过扩展自身的服务器。
+      </p>
+
+      <label for="apiModel">模型名</label>
+      <input id="apiModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
+      <p class="hint">会原样写进请求体的 <code>model</code> 字段，以你的服务商文档为准。</p>
+    </section>
+
+    <section>
       <h2>划词解读</h2>
 
       <label for="label">浮标文字</label>

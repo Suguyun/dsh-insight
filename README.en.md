@@ -66,6 +66,17 @@ Six built-in presets: **默认解读**, **一句话讲清**, **直译 + 术语**
 
 Built-ins are **editable** (edits are stored as an override layer and can be reset), and you can add any number of custom presets.
 
+### Built-in API engine: no local dsh required
+
+The settings page has a **Model service** section. The interpretation engine can be **Auto** (use the built-in API when an API key is set, otherwise local DSH), **Built-in API**, or **Local DSH**. With an OpenAI-compatible base URL, key and model name filled in, the extension calls `<base>/chat/completions` itself — no running `dsh web` needed.
+
+- Fill in the base URL (`https://api.deepseek.com` or `https://xxx/v1`); `/chat/completions` is appended automatically, and an already-complete endpoint is used as-is. Only http/https is accepted.
+- The API key lives only in local `chrome.storage.local` and is sent directly to your provider — there is no proxy server and no telemetry.
+- Requests mirror the dsh path: `system` (current preset) + selection prompt + up to 16 follow-up turns; `max_tokens = 4000`, a 120-second timeout, and a truncation note appended when `finish_reason=length`.
+- Built-in presets (`presets.js`) are bundled with the extension, so the settings page works offline and no longer fetches presets from the host.
+- Picking **Built-in API** without a key reports an error instead of silently falling back to dsh; the panel status line follows the active engine.
+- Prompt assembly, presets and history trimming are shared with the host through `extension/src/presets.js`.
+
 ### Agent-side `browser_*` tools
 
 With the host half installed, the dsh agent gets 8 tools: `browser_get_page`, `browser_list_tabs`, `browser_navigate`, `browser_click`, `browser_open_tab`, `browser_start_capture`, `browser_stop_capture`, `browser_capture_requests`.
@@ -143,8 +154,8 @@ The panel header should read **「桥接已连接」** (bridge connected). If it
 
 ## Data flow and privacy
 
-- Selection interpretation POSTs the **selection text + page URL / title** to `{your dsh}/dsh-insight`, and dsh generates the answer with the model *you* configured. Whether that text leaves your machine depends on your model provider — that layer is dsh's decision, not this extension's.
-- The extension's own outbound requests are **only two kinds, both to localhost**: your configured dsh origin (default `127.0.0.1:3080`) and the CDP endpoint `127.0.0.1:9222` used as a fallback for cross-extension pages. No telemetry, no third-party endpoints.
+- Selection interpretation POSTs the **selection text + page URL / title** to `{your dsh}/dsh-insight` by default, and dsh generates the answer with the model *you* configured; with the **Built-in API** engine the extension POSTs directly to the model service URL you entered. Whether that text leaves your machine depends on the provider you chose.
+- The extension's own outbound requests are your configured dsh origin (default `127.0.0.1:3080`), the model API URL you enter, and the CDP endpoint `127.0.0.1:9222` used as a fallback for cross-extension pages. The API key is stored only in local `chrome.storage.local`; there is no proxy server and no telemetry.
 - **Automatic page injection is off by default** (both layers: the host plugin is not mounted, and the extension push flag defaults to `false`). If you enable it, page bodies you browse will enter the model context.
 - Capture is redacted by default; raw traffic requires explicitly setting `redactCredentials: false` in `cordis.patch.yml`.
 
@@ -166,11 +177,15 @@ Also note: **another extension's `chrome-extension://` pages** can be neither sc
 
 ## Configuration
 
-Settings (dsh URL, badge label, where results go, card position, panel background/font size, interpretation preset) live in `chrome.storage.local`:
+Settings (dsh URL, engine and model service URL/key/model, badge label, where results go, card position, panel background/font size, interpretation preset) live in `chrome.storage.local`:
 
 | Key | Meaning |
 | --- | --- |
 | `dsh_url` | dsh origin |
+| `insight_engine` | interpretation engine: `auto` / `api` / `dsh` |
+| `insight_api_url` | built-in API base URL |
+| `insight_api_key` | built-in API key (stored locally only) |
+| `insight_api_model` | built-in API model name |
 | `insight_mode` | `click` (page card) / `click-sidebar` (side panel only); legacy `auto` / `auto-sidebar` values are normalized |
 | `insight_label` | badge text |
 | `insight_position` | `follow` / `fixed` |
@@ -213,7 +228,7 @@ cd dsh-insight
 node tests/run.mjs      # or: npm test
 ```
 
-`tests/` holds 21 self-contained suites (19 of them report assertion counts, **385** in total; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, capture redaction and the installer's target layout.
+`tests/` holds 22 self-contained suites (**449** assertions when all run; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, the built-in API engine, capture redaction and the installer's target layout.
 
 Each suite ships its own DOM / chrome API stubs and imports repository sources directly — no build step. `test-host-mt` and `test-presets` exercise `host/insight.js` and need dsh's `@deepseek-ai/dsh-llm` to resolve; in a bare clone they print `SKIP` and count as skipped rather than failing.
 

@@ -22,11 +22,31 @@
 // 侧栏页面本身只嵌入 dsh 网页界面（外加一条状态栏）；本 worker 是扩展里
 // 唯一接触 Chrome API 的部分。
 
+import {
+  API_ENGINES,
+  DEFAULT_API_MODEL,
+  DEFAULT_API_URL,
+  DISCUSSION_ADDENDUM,
+  MAX_TEXT,
+  MAX_TOKENS,
+  TIMEOUT_MS,
+  TRUNCATED_NOTE,
+  buildSelectionPrompt,
+  resolveHistory,
+  resolveSystem,
+} from "./presets.js";
+
 const DEFAULT_DSH_URL = "http://127.0.0.1:3080";
 
 // ---- 配置 / 状态 ----
 
 let dshUrl = DEFAULT_DSH_URL;
+// 划词解读走哪个引擎：auto（配置了 API Key 就用内置 API，否则本机 DSH）、
+// api（内置 API，不依赖本机 DSH）、dsh（本机 DSH，原逻辑）。
+let engineChoice = "auto";
+let apiUrl = DEFAULT_API_URL;
+let apiKey = "";
+let apiModel = DEFAULT_API_MODEL;
 let ws = null;
 let wsRetry = 2000;
 let reconnectTimer = null;
@@ -116,12 +136,31 @@ function toPanel(msg) {
 
 function broadcastStatus() {
   const capturing = [...captures.values()].some((c) => c.attached);
+  if (ws) {
+    toPanel({
+      type: "status",
+      kind: "ok",
+      text: capturing ? "桥接已连接 · 正在抓包" : "桥接已连接",
+      capturing,
+    });
+    return;
+  }
+  if (resolveEngine() === "api") {
+    const ready = apiKey !== "";
+    toPanel({
+      type: "status",
+      kind: ready ? "ok" : "warn",
+      text: ready
+        ? "内置 API 已就绪（本机 DSH 未连接）"
+        : "内置 API 未配置 — 打开设置填写 API Key",
+      capturing,
+    });
+    return;
+  }
   toPanel({
     type: "status",
-    kind: ws ? "ok" : "warn",
-    text: ws
-      ? (capturing ? "桥接已连接 · 正在抓包" : "桥接已连接")
-      : "桥接未连接 — dsh web 是否已启动？",
+    kind: "warn",
+    text: "桥接未连接 — dsh web 是否已启动？",
     capturing,
   });
 }
@@ -133,10 +172,56 @@ function reportError(err) {
 // ---- 设置（dsh 地址 / 页面快照推送开关） ----
 
 async function loadSettings() {
-  const stored = await chrome.storage.local.get(["dsh_url", "insight_autopush"]);
+  const stored = await chrome.storage.local.get([
+    "dsh_url",
+    "insight_autopush",
+    "insight_engine",
+    "insight_api_url",
+    "insight_api_key",
+    "insight_api_model",
+  ]);
   dshUrl = (stored.dsh_url || DEFAULT_DSH_URL).replace(/\/+$/, "");
   // 只有显式写入 true 才开；缺失/脏值一律当关（失败安全：宁可不推）。
   autopush = stored.insight_autopush === true;
+  engineChoice = API_ENGINES.has(stored.insight_engine) ? stored.insight_engine : "auto";
+  apiUrl =
+    typeof stored.insight_api_url === "string" && stored.insight_api_url.trim() !== ""
+      ? stored.insight_api_url.trim()
+      : DEFAULT_API_URL;
+  apiKey = typeof stored.insight_api_key === "string" ? stored.insight_api_key.trim() : "";
+  apiModel =
+    typeof stored.insight_api_model === "string" && stored.insight_api_model.trim() !== ""
+      ? stored.insight_api_model.trim()
+      : DEFAULT_API_MODEL;
+}
+
+/** 当前生效的解读引擎：显式选择优先；auto 看有没有配置 API Key。 */
+function resolveEngine() {
+  if (engineChoice === "api") return "api";
+  if (engineChoice === "dsh") return "dsh";
+  return apiKey !== "" ? "api" : "dsh";
+}
+
+/**
+ * 把用户填的 API 地址规范成 chat/completions 端点。
+ * 只接受 http/https；已以 /chat/completions 结尾就原样用，否则自动补上。
+ * 非法地址返回 undefined（由调用方报错，不发请求）。
+ */
+function chatCompletionsUrl(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (trimmed === "") return undefined;
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  url.search = "";
+  url.hash = "";
+  const path = url.pathname.replace(/\/+$/, "");
+  url.pathname = path.endsWith("/chat/completions") ? path : `${path}/chat/completions`;
+  return url.href;
 }
 
 // ---- 划词解读 ----
@@ -165,32 +250,123 @@ function isDshPage(url) {
 }
 
 /**
- * 把一次划词发到 dsh 的 /dsh-insight（host 侧 selection-insight 插件注册的
- * 精确路由，不在 /api 的 HOST/Origin + cookie 围栏内，所以不需要任何鉴权）。
+ * 划词解读总入口：按设置分流到内置 API 或本机 DSH。
  * @returns {{ok: boolean, text?: string, error?: string}}
  */
 async function interpretSelection(input) {
   const text = typeof input?.text === "string" ? input.text.trim() : "";
   if (text === "") return { ok: false, error: "选区为空" };
 
-  // 自定义解读口径由设置页存成「已解析好的文本」；为空就让 host 用它自己的默认。
+  // 每次请求前重读一遍设置，避免设置页刚保存、onChanged 还没派发的竞态。
+  try {
+    await loadSettings();
+  } catch {}
+
+  // 自定义解读口径由设置页存成「已解析好的文本」；为空就用内置/宿主默认。
   let system = "";
   try {
     const stored = await chrome.storage.local.get("insight_system");
     if (typeof stored.insight_system === "string") system = stored.insight_system;
   } catch {}
 
+  const payload = {
+    text,
+    url: typeof input?.url === "string" ? input.url : "",
+    title: typeof input?.title === "string" ? input.title : "",
+    history: input?.history,
+  };
+  if (resolveEngine() === "api") return requestApi(payload, system);
+  return requestDsh(payload, system);
+}
+
+/** 内置 API 引擎：POST <地址>/chat/completions，不经过本机 dsh。 */
+async function requestApi(input, systemRaw) {
+  if (apiKey === "") return { ok: false, error: "未配置 API Key：打开扩展设置 → 模型服务填写" };
+  if (apiModel === "") return { ok: false, error: "未配置模型名：打开扩展设置 → 模型服务填写" };
+  const endpoint = chatCompletionsUrl(apiUrl);
+  if (endpoint === undefined) {
+    return { ok: false, error: "API 地址无效：请填写 http(s) 开头的地址" };
+  }
+
+  const selection = {
+    text: input.text.slice(0, MAX_TEXT),
+    truncated: input.text.length > MAX_TEXT,
+    url: input.url,
+    title: input.title,
+  };
+  const history = resolveHistory({ history: input.history });
+  const baseSystem = resolveSystem(systemRaw);
+  const system = history.length === 0 ? baseSystem : `${baseSystem}\n\n${DISCUSSION_ADDENDUM}`;
+  const messages = [
+    { role: "system", content: system },
+    { role: "user", content: buildSelectionPrompt(selection) },
+    ...history.map((turn) => ({ role: turn.role, content: turn.text })),
+  ];
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: apiModel,
+        messages,
+        max_tokens: MAX_TOKENS,
+        stream: false,
+      }),
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail =
+        typeof payload?.error?.message === "string"
+          ? payload.error.message
+          : typeof payload?.error === "string"
+            ? payload.error
+            : "";
+      return {
+        ok: false,
+        error: `模型接口错误（HTTP ${String(response.status)}）${detail === "" ? "" : `：${detail}`}`,
+      };
+    }
+    const choice = payload?.choices?.[0];
+    const answer = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    if (answer.trim() === "") return { ok: false, error: "模型没有返回内容" };
+    return {
+      ok: true,
+      text: choice?.finish_reason === "length" ? `${answer}\n\n${TRUNCATED_NOTE}` : answer,
+    };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      return { ok: false, error: `模型接口超时（${String(TIMEOUT_MS / 1000)} 秒）` };
+    }
+    return { ok: false, error: `连不上模型接口（${errMsg(error)}）` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 本机 DSH 引擎：把一次划词发到 dsh 的 /dsh-insight（host 侧 selection-insight
+ * 插件注册的精确路由）。
+ * @returns {{ok: boolean, text?: string, error?: string}}
+ */
+async function requestDsh(input, system) {
   try {
     const response = await fetch(`${dshOrigin()}/dsh-insight`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        text,
-        url: input?.url ?? "",
-        title: input?.title ?? "",
+        text: input.text,
+        url: input.url,
+        title: input.title,
         ...(system === "" ? {} : { system }),
         // 追问讨论的往返历史。host 侧只认 user/assistant，且会再封一次顶。
-        ...(Array.isArray(input?.history) && input.history.length > 0
+        ...(Array.isArray(input.history) && input.history.length > 0
           ? { history: input.history }
           : {}),
       }),
@@ -889,15 +1065,26 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 });
 
-// 设置里改了 dsh 地址或推送开关 → 重新载入配置。
-// （地址在下次桥接重连时生效；开关立刻生效。）
+// 设置里改了 dsh 地址/推送开关/模型服务 → 重新载入配置。
+// （dsh 地址在下次桥接重连时生效；其余立刻生效。）
+const SETTING_KEYS = [
+  "dsh_url",
+  "insight_autopush",
+  "insight_engine",
+  "insight_api_url",
+  "insight_api_key",
+  "insight_api_model",
+];
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.dsh_url === undefined && changes.insight_autopush === undefined) return;
-  loadSettings().catch(() => {});
+  if (!SETTING_KEYS.some((key) => changes[key] !== undefined)) return;
+  loadSettings()
+    .then(() => broadcastStatus())
+    .catch(() => {});
 });
 
 (async () => {
   await loadSettings();
   connectBridge();
+  broadcastStatus();
 })();

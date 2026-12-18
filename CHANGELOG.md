@@ -3,6 +3,31 @@
 本项目 fork 自 [stuarthu/dsh-chrome](https://github.com/stuarthu/dsh-chrome) v0.1.3（MIT）。
 以下记录本 fork 相对上游的全部变更。
 
+## 0.2.0
+
+### 新功能
+
+- **内置 API 直连：划词解读不再必须依赖本机 dsh。** 设置页新增「模型服务」一节，可选解读引擎
+  `auto`（配置了 API Key 走内置 API，否则本机 DSH）/`api`（内置 API）/`dsh`（原逻辑），并填写
+  OpenAI 兼容的 API 地址、API Key 与模型名。
+  - 基础地址自动补 `/chat/completions`，已是完整端点则原样使用；只接受 http/https。
+  - 请求体与走 dsh 时同构：`system`（当前口径，追问时追加讨论说明）+ 划词提示 + 最近 16 轮历史，
+    `max_tokens=4000`、120 秒超时、`finish_reason=length` 追加截断提示。
+  - 显式选「内置 API」却没填 Key 时直接报错，不会悄悄回落本机 dsh。
+  - 侧栏状态栏按当前引擎显示：「内置 API 已就绪」「内置 API 未配置」「桥接未连接」。
+- **内置口径与提示词规则收拢到 `extension/src/presets.js` 单一来源**：host 与扩展共用同一份文件，
+  口径、上限、截断说明、划词提示拼装与历史裁剪逻辑不再两边各写一遍；设置页改为本地读取，
+  **离线可用**，不再向 host 请求预设。
+
+### 测试
+
+- 新增 `tests/test-api.mjs`（39 项断言）：引擎选择、地址规范化、消息拼装（截断/追问/历史过滤）、
+  HTTP/网络错误映射、缺 Key 不回退、状态栏文案。
+- `tests/test-presets.mjs` 增加 host 与 `presets.js` 同源断言（15 项）；`tests/test-options.mjs`
+  改为离线断言并覆盖模型服务保存/回落/「全部恢复默认」保留模型配置（33 项）。
+- 全套 22 个套件、449 项断言全部通过；反向验证（破坏引擎选择、端点补全、`stream`、追问说明、
+  设置页保存）均能被测试捕获。
+
 ## 0.1.16
 
 ### 修复

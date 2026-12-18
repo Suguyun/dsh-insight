@@ -66,6 +66,17 @@
 
 内置口径**也可以改**（改动作为覆盖层保存，可恢复默认），另可新建任意多个自定义口径。
 
+### 内置 API 直连：不依赖本机 dsh
+
+设置页新增「模型服务」：解读引擎可选 **自动**（配置了 API Key 就走内置 API，否则走本机 DSH）、**内置 API**、**本机 DSH**。填好 OpenAI 兼容的 API 地址、Key 与模型名后，扩展会**自己直接调用 `<地址>/chat/completions`**，不需要启动 `dsh web`。
+
+- 地址填基础地址即可（如 `https://api.deepseek.com` 或 `https://xxx/v1`），扩展自动补 `/chat/completions`；已经是完整端点则原样使用，只接受 http/https。
+- API Key 只保存在本机 `chrome.storage.local`，随请求直接发给你的服务商，不经过扩展自身的服务器。
+- 请求形状与走 dsh 时一致：`system`（当前解读口径）+ 划词提示 + 最多 16 轮追问历史；`max_tokens = 4000`，120 秒超时，`finish_reason=length` 时自动追加截断提示。
+- 内置口径（`presets.js`）直接随扩展打包，设置页**离线也能用**，不再向 host 请求预设。
+- 选「内置 API」但没填 Key 时会直接报错，不会悄悄回落去调本机 dsh；侧栏状态栏也会随引擎显示「内置 API 已就绪」或「未配置」。
+- 划词提示词、口径与历史裁剪逻辑与 host 共用同一个 `extension/src/presets.js`，保证两条链路行为一致。
+
 ### 智能体侧：`browser_*` 工具
 
 装上宿主半边后，dsh 智能体获得 8 个工具：`browser_get_page`、`browser_list_tabs`、`browser_navigate`、`browser_click`、`browser_open_tab`、`browser_start_capture`、`browser_stop_capture`、`browser_capture_requests`。
@@ -143,7 +154,8 @@ npx github:Suguyun/dsh-insight install
 
 ## 数据流向与隐私
 
-- 划词解读会把**选区文本 + 页面 URL / 标题** POST 到 `{你的 dsh}/dsh-insight`，由 dsh 用它自己配置的模型生成解读。这段文本是否离开你的机器，取决于你给 dsh 配的模型服务商 —— 这一层由 dsh 决定，不由本扩展决定。
+- 划词解读默认会把**选区文本 + 页面 URL / 标题** POST 到 `{你的 dsh}/dsh-insight`，由 dsh 用它自己配置的模型生成解读；切换为「内置 API」引擎后，扩展会直接 POST 到你填写的模型服务地址。这段文本是否离开你的机器，取决于你选的模型服务商（dsh 的或扩展设置里的）。
+- 「模型服务」里的 API Key 只存在本机 `chrome.storage.local`，只随解读请求发给上面的 API 地址，扩展没有自己的中转服务器，也没有任何遥测。
 - 扩展自身的对外请求**只有两类，且都指向本机**：你配置的 dsh 地址（默认 `127.0.0.1:3080`），以及跨扩展页面回退用的 CDP 端点 `127.0.0.1:9222`。没有遥测，没有第三方端点。
 - **页面自动注入默认关闭**（两层都关：宿主不挂载 + 扩展推送开关默认 `false`）。开启后你浏览的页面正文会进模型上下文，是否接受请自行判断。
 - 抓包默认脱敏；要抓未脱敏的原始流量需在 `cordis.patch.yml` 里显式把 `redactCredentials` 设为 `false`。
@@ -166,13 +178,17 @@ npx github:Suguyun/dsh-insight install
 
 ## 配置
 
-侧栏「设置」里可改：dsh 地址、浮标文字、结果展示位置、浮窗位置、侧栏背景色与字号、解读口径。
+侧栏「设置」里可改：dsh 地址、解读引擎与 API 地址/Key/模型名、浮标文字、结果展示位置、浮窗位置、侧栏背景色与字号、解读口径。
 
 设置存在 `chrome.storage.local`，键名如下（便于脚本化改写）：
 
 | 键 | 含义 |
 | --- | --- |
 | `dsh_url` | dsh 地址 |
+| `insight_engine` | 解读引擎：`auto` / `api` / `dsh` |
+| `insight_api_url` | 内置 API 地址（基础地址即可） |
+| `insight_api_key` | 内置 API Key（只存本机） |
+| `insight_api_model` | 内置 API 模型名 |
 | `insight_mode` | `click`（页面浮窗）/ `click-sidebar`（只进侧栏）；旧值 `auto` / `auto-sidebar` 会被归一 |
 | `insight_label` | 浮标文字 |
 | `insight_position` | `follow` / `fixed` |
@@ -217,7 +233,7 @@ cd dsh-insight
 node tests/run.mjs      # 或 npm test
 ```
 
-`tests/` 下是 21 个自包含套件（其中 19 个会打印断言计数，合计 **385** 项断言；`test-host-mt` 与 `test-presets` 需要装好 dsh 才会跑，裸克隆里自动 SKIP），覆盖「划词不自动发请求」、侧栏开合闸门、孤儿脚本守卫、侧栏视图与追问、Markdown 渲染、设置页、口径预设、抓包脱敏、安装器目录层级等。
+`tests/` 下是 22 个自包含套件（装好 dsh 时全部运行、合计 **449** 项断言；`test-host-mt` 与 `test-presets` 需要装好 dsh 才会跑，裸克隆里自动 SKIP），覆盖「划词不自动发请求」、侧栏开合闸门、孤儿脚本守卫、侧栏视图与追问、Markdown 渲染、设置页、口径预设、内置 API 引擎、抓包脱敏、安装器目录层级等。
 
 每个套件自带 DOM / chrome API 打桩并直接 import 仓库源码，不需要构建。其中 `test-host-mt` 与 `test-presets` 直接测 `host/insight.js`，需要能解析到 dsh 的 `@deepseek-ai/dsh-llm`；裸克隆里它们会打印 `SKIP` 并计为跳过，而不是失败。
 

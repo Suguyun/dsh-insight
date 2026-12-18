@@ -39,6 +39,30 @@ check("GET 返回 ok", payload.ok === true);
 check("6 套口径齐全", payload.presets.length === 6, String(payload.presets?.length));
 check("maxSystem = 4000", payload.maxSystem === 4000, String(payload.maxSystem));
 
+// 唯一来源：host 元数据必须与 extension/src/presets.js 完全同源。
+const shared = await import(pathToFileURL(`${SRC_DIR}/presets.js`).href);
+check("presets.js 的 DEFAULT_SYSTEM 与 host 一致", payload.defaultSystem === shared.DEFAULT_SYSTEM);
+check(
+  "presets.js 的 PRESETS 与 host 一致",
+  JSON.stringify(payload.presets) === JSON.stringify(shared.PRESETS),
+);
+check(
+  "长度上限集中在 presets.js",
+  payload.maxSystem === shared.MAX_SYSTEM &&
+    shared.MAX_TEXT === 12000 &&
+    shared.MAX_TOKENS === 4000 &&
+    shared.TIMEOUT_MS === 120000 &&
+    shared.MAX_HISTORY_TURNS === 16 &&
+    shared.MAX_HISTORY_TEXT === 4000,
+);
+check(
+  "buildSelectionPrompt 拼装格式",
+  shared.buildSelectionPrompt({ text: "X", truncated: true, url: "https://e.com", title: "T" }) ===
+    "页面：T\nhttps://e.com\n(选区过长，已截断)\n选中的文字：\n```\nX\n```",
+);
+check("resolveSystem 空串回落默认", shared.resolveSystem("  ") === shared.DEFAULT_SYSTEM);
+check("resolveSystem 超长截断", shared.resolveSystem("a".repeat(5000)).length === 4000);
+
 console.log("\n逐套检查：");
 for (const p of payload.presets) {
   const md = p.system.includes("Markdown");
