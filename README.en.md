@@ -54,7 +54,7 @@ An input box sits right below the answer (`Enter` to send, `Shift+Enter` for a n
 
 ### Settings live in the side panel
 
-Click **设置** in the panel header to switch in place; the button becomes **返回解读**. No detour to the extension options page. The settings view is lazily loaded.
+Click **设置** in the panel header to switch in place; the button becomes **返回解读**. No detour to the extension options page. The settings view is lazily loaded. The page is split into **Model / Read / Appearance** tabs with a sticky save bar; appearance changes still apply live.
 
 ### Configurable appearance
 
@@ -228,7 +228,7 @@ cd dsh-insight
 node tests/run.mjs      # or: npm test
 ```
 
-`tests/` holds 22 self-contained suites (**449** assertions when all run; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, the built-in API engine, capture redaction and the installer's target layout.
+`tests/` holds 22 self-contained suites (**461** assertions when all run; `test-host-mt` and `test-presets` need an installed dsh and SKIP in a bare clone) covering manual-only triggering, the sidebar-open gate, the orphaned-content-script guard, panel views and follow-ups, Markdown rendering, the options page, presets, the built-in API engine, capture redaction and the installer's target layout.
 
 Each suite ships its own DOM / chrome API stubs and imports repository sources directly — no build step. `test-host-mt` and `test-presets` exercise `host/insight.js` and need dsh's `@deepseek-ai/dsh-llm` to resolve; in a bare clone they print `SKIP` and count as skipped rather than failing.
 

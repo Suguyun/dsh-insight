@@ -67,6 +67,57 @@ const LEGACY_CUSTOM_ID = "custom";
 const NEW_PRESET = "__new__";
 const CUSTOM_NAME = "自定义口径";
 
+// ---- 标签页 ----
+
+const TABS = [
+  { tab: "tabModel", panel: "panelModel" },
+  { tab: "tabRead", panel: "panelRead" },
+  { tab: "tabAppearance", panel: "panelAppearance" },
+];
+
+/** 切换到某一类设置；只有「外观」是即时生效的，切过去时收起底部「保存」。 */
+function setTab(id) {
+  for (const item of TABS) {
+    const active = item.tab === id;
+    $(item.tab).className = active ? "tab active" : "tab";
+    $(item.tab).setAttribute("aria-selected", active ? "true" : "false");
+    $(item.panel).hidden = !active;
+  }
+  const appearance = id === "tabAppearance";
+  $("save").hidden = appearance;
+  $("saved").hidden = appearance;
+  $("status").hidden = appearance;
+  $("saveNote").hidden = !appearance;
+}
+
+for (const item of TABS) {
+  $(item.tab).addEventListener("click", () => setTab(item.tab));
+}
+
+// ---- 模型服务：按当前引擎显隐内置 API 配置 ----
+
+const ENGINE_NOTES = {
+  auto: "有 API Key 时优先用内置 API；没填就落到本机 DSH。",
+  api: "直接调用内置 API，不依赖本机 dsh；必须填 API Key。",
+  dsh: "通过运行中的本机 dsh web 解读，不需要 API Key。",
+};
+
+function updateEngineView() {
+  const value = $("engine").value;
+  const engine = API_ENGINES.has(value) ? value : "auto";
+  $("engineNote").textContent = ENGINE_NOTES[engine];
+  $("apiFields").hidden = engine === "dsh";
+}
+
+$("engine").addEventListener("change", updateEngineView);
+
+$("apiKeyToggle").addEventListener("click", () => {
+  const input = $("apiKey");
+  const show = input.type !== "text";
+  input.type = show ? "text" : "password";
+  $("apiKeyToggle").textContent = show ? "隐藏" : "显示";
+});
+
 /** 旧版自动模式 → 对应的手动模式；认不出的值一律回落到默认选项。 */
 function normalizeMode(raw) {
   const next = LEGACY_MODES.get(raw) ?? raw;
@@ -321,6 +372,7 @@ function currentAppearance() {
 function paintAppearance() {
   const appearance = currentAppearance();
   applyAppearance(appearance); // 变量作用在本页 :root 上，直接驱动下面的预览块
+  $("bgHex").textContent = String(appearance.bg).toUpperCase();
   $("fontSizeValue").textContent = `${String(appearance.fontSize)} px`;
 }
 
@@ -387,6 +439,7 @@ async function load() {
     storedModel.insight_api_model.trim() !== ""
       ? storedModel.insight_api_model
       : DEFAULT_API_MODEL;
+  updateEngineView();
 
   // 划词解读
   const stored = await chrome.storage.local.get([
@@ -437,4 +490,5 @@ async function load() {
   paintAppearance();
 }
 
+setTab("tabModel");
 void load();

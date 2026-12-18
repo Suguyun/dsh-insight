@@ -5,12 +5,13 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC_DIR = join(REPO_ROOT, "extension", "src");
 import { pathToFileURL } from "node:url";
 class El {
-  constructor(id){this.id=id;this.value="";this.disabled=false;this._text="";this.children=[];this.handlers={};this.style={setProperty(){}};}
+  constructor(id){this.id=id;this.value="";this.disabled=false;this._text="";this.children=[];this.handlers={};this.style={setProperty(){}};this.type="";this.hidden=false;this.attrs={};}
   set textContent(v){this._text=String(v);this.children=[];}
   get textContent(){return this._text;}
   appendChild(c){this.children.push(c);}
   addEventListener(t,h){(this.handlers[t] ||= []).push(h);}
   fire(t){for(const h of this.handlers[t]||[])h({target:this});}
+  setAttribute(k,v){this.attrs[k]=String(v);}
   focus(){} select(){}
 }
 const els=new Map(); const el=(id)=>{if(!els.has(id))els.set(id,new El(id));return els.get(id);};

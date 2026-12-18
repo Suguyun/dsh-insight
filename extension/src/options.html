@@ -2,139 +2,203 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>dsh-insight 设置</title>
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <h1>dsh-insight 设置</h1>
+    <header class="top">
+      <h1>dsh-insight 设置</h1>
+      <nav class="tabs" role="tablist" aria-label="设置分类">
+        <button id="tabModel" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panelModel">模型</button>
+        <button id="tabRead" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panelRead">解读</button>
+        <button id="tabAppearance" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panelAppearance">外观</button>
+      </nav>
+    </header>
 
-    <section>
-      <h2>连接</h2>
-      <label for="dshUrl">dsh 网页界面地址</label>
-      <input id="dshUrl" type="text" placeholder="http://127.0.0.1:3080" />
-      <p class="hint">
-        运行中的 <code>dsh web</code> 地址。浏览器桥接连接到
-        <code>ws://该主机/dsh-insight/bridge</code>，「dsh 界面」按钮从该地址嵌入完整界面。
-      </p>
-    </section>
+    <main>
+      <!-- 模型：引擎 / 内置 API / 本机 DSH 连接 -->
+      <section id="panelModel" class="panel" role="tabpanel" aria-labelledby="tabModel">
+        <div class="group">
+          <div class="group-head">
+            <h2>解读引擎</h2>
+          </div>
+          <div class="field">
+            <label for="engine">使用哪个引擎</label>
+            <select id="engine">
+              <option value="auto">自动（有 API Key 用内置 API，否则本机 DSH）</option>
+              <option value="api">内置 API（直连，不依赖本机 DSH）</option>
+              <option value="dsh">本机 DSH</option>
+            </select>
+            <p class="hint" id="engineNote"></p>
+          </div>
+        </div>
 
-    <section>
-      <h2>模型服务</h2>
-      <p class="hint">
-        划词解读默认走运行中的 <code>dsh</code>。也可以直接让扩展调用 OpenAI
-        兼容接口（<code>POST /chat/completions</code>），不依赖本机 dsh，Host 没开时也能用。
-      </p>
+        <div class="group" id="apiFields">
+          <div class="group-head">
+            <h2>内置 API</h2>
+            <span class="tag">OpenAI 兼容</span>
+          </div>
+          <div class="field">
+            <label for="apiUrl">API 地址</label>
+            <input id="apiUrl" type="text" spellcheck="false" placeholder="https://api.deepseek.com" />
+            <p class="hint">
+              填基础地址即可（如 <code>https://api.deepseek.com</code> 或
+              <code>https://xxx/v1</code>），会自动补上 <code>/chat/completions</code>；
+              已经是完整端点则原样使用。只接受 http/https。
+            </p>
+          </div>
+          <div class="field">
+            <label for="apiKey">API Key</label>
+            <div class="input-with-button">
+              <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
+              <button id="apiKeyToggle" class="secondary small" type="button" aria-label="显示或隐藏 API Key">显示</button>
+            </div>
+            <p class="hint">
+              只保存在本机浏览器存储里，划词时直接随请求发给上面的地址，不经过扩展自身的服务器。
+            </p>
+          </div>
+          <div class="field">
+            <label for="apiModel">模型名</label>
+            <input id="apiModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
+            <p class="hint">会原样写进请求体的 <code>model</code> 字段，以你的服务商文档为准。</p>
+          </div>
+        </div>
 
-      <label for="engine">解读引擎</label>
-      <select id="engine">
-        <option value="auto">自动（配置了 API Key 用内置 API，否则本机 DSH）</option>
-        <option value="api">内置 API（不依赖本机 DSH）</option>
-        <option value="dsh">本机 DSH（原逻辑）</option>
-      </select>
-      <p class="hint">
-        选「内置 API」又没有填 Key 时会直接报错提示，不会悄悄回落去调本机 dsh。
-      </p>
+        <div class="group">
+          <div class="group-head">
+            <h2>本机 DSH 连接</h2>
+          </div>
+          <div class="field">
+            <label for="dshUrl">dsh 网页界面地址</label>
+            <input id="dshUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:3080" />
+            <p class="hint">
+              运行中的 <code>dsh web</code> 地址。浏览器桥接连接到
+              <code>ws://该主机/dsh-insight/bridge</code>，「dsh 界面」按钮从该地址嵌入完整界面。
+            </p>
+          </div>
+        </div>
+      </section>
 
-      <label for="apiUrl">API 地址</label>
-      <input id="apiUrl" type="text" spellcheck="false" placeholder="https://api.deepseek.com" />
-      <p class="hint">
-        OpenAI 兼容地址：填基础地址即可（如 <code>https://api.deepseek.com</code> 或
-        <code>https://xxx/v1</code>），扩展会自动补上 <code>/chat/completions</code>；
-        已经是完整端点则原样使用。只接受 http/https。
-      </p>
+      <!-- 解读：浮标 / 展示位置 / 口径 -->
+      <section id="panelRead" class="panel" role="tabpanel" aria-labelledby="tabRead" hidden>
+        <div class="group">
+          <div class="group-head">
+            <h2>划词与浮窗</h2>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="label">浮标文字</label>
+              <input id="label" type="text" maxlength="12" placeholder="解读" />
+              <p class="hint">选中文字后旁边那个小按钮上的字。</p>
+            </div>
+            <div class="field">
+              <label for="mode">结果展示位置</label>
+              <select id="mode">
+                <option value="click">弹在页面浮窗</option>
+                <option value="click-sidebar">只进侧边栏</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="position">浮窗位置</label>
+              <select id="position">
+                <option value="follow">跟随选区</option>
+                <option value="fixed">固定在右下角</option>
+              </select>
+            </div>
+          </div>
+          <details class="more">
+            <summary>划词与自动解读规则</summary>
+            <p>
+              默认划词只弹浮标，<strong>点了浮标才发起解读</strong>。只有两种你明确表示「我现在就在看这个」的情况会自动解读：浮窗卡片被<strong>钉住</strong>（划新词就地更新这张卡片），或者<strong>侧边栏正展开</strong>（人就在面板前等着接结果）。其余时候自动解读等于每划一次词就调一次模型，token 消耗完全不受控。
+            </p>
+            <p>
+              「只进侧边栏」不弹浮窗，结果只在扩展侧栏显示；侧栏没打开时不会发起解读，也不弹浮标 —— 没有地方显示结果，就不白跑一次模型。固定在右下角后，浮标与浮窗都钉在同一处，读长文时不会随选区乱跑。
+            </p>
+          </details>
+        </div>
 
-      <label for="apiKey">API Key</label>
-      <input id="apiKey" type="password" autocomplete="off" spellcheck="false" />
-      <p class="hint">
-        只保存在本机浏览器存储里，划词时直接随请求发给上面的地址，不经过扩展自身的服务器。
-      </p>
+        <div class="group">
+          <div class="group-head">
+            <h2>解读口径</h2>
+          </div>
+          <div class="field">
+            <label for="preset">当前使用</label>
+            <select id="preset"></select>
+            <p class="hint">
+              决定「解读」到底是什么意思。内置口径也可以直接改：保存后会记成你自己的一份
+              （下拉里标「已修改」），host 那边的原文不动，随时能撤销。
+            </p>
+          </div>
+          <div class="field">
+            <label for="presetName">口径名称</label>
+            <input id="presetName" type="text" maxlength="20" placeholder="给自定义口径起个名字" />
+            <p class="hint">只有自定义口径需要名字；选到内置口径时这一项是灰的。</p>
+          </div>
+          <div class="field">
+            <div class="label-row">
+              <label for="system">口径内容（system prompt）</label>
+              <span id="count" class="hint"></span>
+            </div>
+            <textarea id="system" rows="8" spellcheck="false"></textarea>
+          </div>
+          <div class="row">
+            <button id="newPreset" class="secondary small" type="button">＋ 新建口径</button>
+            <button id="deletePreset" class="secondary small" type="button">删除此口径</button>
+            <button id="revertPreset" class="secondary small" type="button">恢复内置文案</button>
+          </div>
+        </div>
 
-      <label for="apiModel">模型名</label>
-      <input id="apiModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
-      <p class="hint">会原样写进请求体的 <code>model</code> 字段，以你的服务商文档为准。</p>
-    </section>
+        <div class="group reset-group">
+          <button id="reset" class="secondary small" type="button">全部恢复默认</button>
+          <p class="hint">清掉改过的内置口径和所有自定义口径，并恢复浮标文字；不会重置模型配置与外观。</p>
+        </div>
+      </section>
 
-    <section>
-      <h2>划词解读</h2>
+      <!-- 外观：即时生效 -->
+      <section id="panelAppearance" class="panel" role="tabpanel" aria-labelledby="tabAppearance" hidden>
+        <div class="group">
+          <div class="group-head">
+            <h2>侧栏外观</h2>
+            <span class="tag">改动即时生效</span>
+          </div>
+          <div class="field">
+            <label for="bg">侧栏背景颜色</label>
+            <div class="row">
+              <input id="bg" type="color" />
+              <span id="bgHex" class="mono"></span>
+              <button id="bgReset" class="secondary small" type="button">恢复默认</button>
+            </div>
+            <p class="hint">
+              只影响「划词解读」面板。正文、代码块与边框会按底色的深浅自动配色
+              （浅底配深字、深底配浅字），不用自己调一堆颜色。
+            </p>
+          </div>
 
-      <label for="label">浮标文字</label>
-      <input id="label" type="text" maxlength="12" placeholder="解读" />
-      <p class="hint">在网页上选中文字后旁边那个小按钮上的字。</p>
+          <div class="field">
+            <label for="fontSize">正文字号</label>
+            <div class="row">
+              <input id="fontSize" type="range" />
+              <span id="fontSizeValue" class="hint"></span>
+            </div>
+            <p class="hint">代码块与标题按比例一起缩放。</p>
+          </div>
 
-      <label for="mode">结果展示位置</label>
-      <select id="mode">
-        <option value="click">弹在页面浮窗</option>
-        <option value="click-sidebar">只进侧边栏</option>
-      </select>
-      <p class="hint">
-        默认划词只弹浮标，<strong>点了浮标才发起解读</strong>。只有两种你明确表示「我现在就在看这个」的情况会自动解读：浮窗卡片被<strong>钉住</strong>（划新词就地更新这张卡片），或者<strong>侧边栏正展开</strong>（人就在面板前等着接结果）。其余时候自动解读等于每划一次词就调一次模型，token 消耗完全不受控。
-        「只进侧边栏」不弹浮窗，结果只在扩展侧栏显示；侧栏没打开时不会发起解读，也不弹浮标 —— 没有地方显示结果，就不白跑一次模型。改完点「保存」生效。
-      </p>
+          <div id="preview" class="preview">
+            <p>预览：<strong>加粗</strong>、<em>斜体</em>、<code>行内代码</code>。</p>
+            <pre><code>def greet(name: str) -> str:
+    return f"Hello, {name}!"</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
 
-      <label for="position">浮窗位置</label>
-      <select id="position">
-        <option value="follow">跟随选区</option>
-        <option value="fixed">固定在右下角</option>
-      </select>
-      <p class="hint">固定在右下角后，浮标与浮窗都钉在同一处，读长文时不会随选区乱跑。</p>
-
-      <label for="preset">解读口径</label>
-      <select id="preset"></select>
-      <p class="hint">
-        决定「解读」到底是什么意思。内置口径也可以直接改：保存后会记成你自己的一份
-        （下拉里标「已修改」），host 那边的原文不动，随时能撤销。
-      </p>
-
-      <label for="presetName">口径名称</label>
-      <input id="presetName" type="text" maxlength="20" placeholder="给自定义口径起个名字" />
-      <p class="hint">只有自定义口径需要名字；选到内置口径时这一项是灰的。</p>
-
-      <label for="system">口径内容（system prompt）</label>
-      <textarea id="system" rows="12" spellcheck="false"></textarea>
-      <div class="row">
-        <span id="count" class="hint"></span>
-        <span id="saved"></span>
-      </div>
-
-      <div class="row">
-        <button id="save">保存</button>
-        <button id="newPreset" class="secondary" type="button">＋ 新建口径</button>
-        <button id="deletePreset" class="secondary" type="button">删除此口径</button>
-        <button id="revertPreset" class="secondary" type="button">恢复内置文案</button>
-      </div>
-      <p class="hint" id="status"></p>
-
-      <div class="row">
-        <button id="reset" class="secondary" type="button">全部恢复默认</button>
-      </div>
-    </section>
-
-    <section>
-      <h2>外观</h2>
-
-      <label for="bg">侧栏背景颜色</label>
-      <div class="row">
-        <input id="bg" type="color" />
-        <button id="bgReset" class="secondary" type="button">恢复默认</button>
-      </div>
-      <p class="hint">
-        只影响「划词解读」面板。正文、代码块与边框会按底色的深浅自动配色
-        （浅底配深字、深底配浅字），不用自己调一堆颜色。改动即时生效。
-      </p>
-
-      <label for="fontSize">正文字号</label>
-      <div class="row">
-        <input id="fontSize" type="range" />
-        <span id="fontSizeValue" class="hint"></span>
-      </div>
-      <p class="hint">代码块与标题按比例一起缩放。改动即时生效。</p>
-
-      <div id="preview" class="preview">
-        <p>预览：<strong>加粗</strong>、<em>斜体</em>、<code>行内代码</code>。</p>
-        <pre><code>def get_weather(city: str) -> str:
-    return f"It's always sunny in {city}!"</code></pre>
-      </div>
-    </section>
+    <footer class="savebar">
+      <span id="saved"></span>
+      <span id="status"></span>
+      <span id="saveNote" class="note" hidden>外观改动即时生效</span>
+      <button id="save" class="primary" type="button">保存</button>
+    </footer>
 
     <script type="module" src="options.js"></script>
   </body>

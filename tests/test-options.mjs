@@ -10,12 +10,14 @@ class El {
   constructor(id) {
     this.id = id; this.value = ""; this.disabled = false; this._text = "";
     this.children = []; this.handlers = {}; this.style = { setProperty() {} };
+    this.type = ""; this.hidden = false; this.attrs = {};
   }
   set textContent(v) { this._text = String(v); this.children = []; }
   get textContent() { return this._text; }
   appendChild(c) { this.children.push(c); }
   addEventListener(t, h) { (this.handlers[t] ||= []).push(h); }
   fire(t) { for (const h of this.handlers[t] || []) h({ target: this }); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
   focus() {} select() {}
 }
 const els = new Map();
@@ -161,6 +163,61 @@ check(
   JSON.stringify({ engine: store.insight_engine, url: store.insight_api_url, key: store.insight_api_key, model: store.insight_api_model }),
 );
 check("恢复默认后仍不回退去 fetch host 预设", fetchCalls === 0, String(fetchCalls));
+
+console.log("10) 设置页标签与模型字段显隐");
+check(
+  "默认停在模型标签，其他标签隐藏",
+  el("panelModel").hidden === false && el("panelRead").hidden === true && el("panelAppearance").hidden === true,
+);
+check("模型标签下显示保存按钮", el("save").hidden === false && el("saveNote").hidden === true);
+el("tabRead").fire("click");
+check(
+  "切到解读标签",
+  el("panelRead").hidden === false && el("panelModel").hidden === true && el("save").hidden === false,
+);
+el("tabAppearance").fire("click");
+check(
+  "切到外观标签后收起保存按钮",
+  el("panelAppearance").hidden === false &&
+    el("panelModel").hidden === true &&
+    el("save").hidden === true &&
+    el("saveNote").hidden === false &&
+    el("status").hidden === true,
+);
+check(
+  "标签 aria-selected 同步",
+  el("tabAppearance").attrs["aria-selected"] === "true" &&
+    el("tabModel").attrs["aria-selected"] === "false",
+);
+el("tabModel").fire("click");
+check(
+  "切回模型标签后保存按钮恢复",
+  el("save").hidden === false && el("status").hidden === false && el("saveNote").hidden === true,
+);
+el("engine").value = "dsh";
+el("engine").fire("change");
+check(
+  "引擎选本机 DSH 时隐藏内置 API 配置",
+  el("apiFields").hidden === true && el("engineNote").textContent.includes("本机 dsh"),
+);
+el("engine").value = "api";
+el("engine").fire("change");
+check(
+  "引擎选内置 API 时显示配置",
+  el("apiFields").hidden === false && el("engineNote").textContent.includes("API Key"),
+);
+el("engine").value = "auto";
+el("engine").fire("change");
+check(
+  "引擎选自动时显示配置",
+  el("apiFields").hidden === false && el("engineNote").textContent.includes("优先"),
+);
+el("apiKey").type = "password";
+el("apiKeyToggle").fire("click");
+check("点显示后 Key 改为明文", el("apiKey").type === "text" && el("apiKeyToggle").textContent === "隐藏");
+el("apiKeyToggle").fire("click");
+check("再点后 Key 恢复密文", el("apiKey").type === "password" && el("apiKeyToggle").textContent === "显示");
+check("背景色十六进制回显", el("bgHex").textContent === "#0D1117", el("bgHex").textContent);
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);
