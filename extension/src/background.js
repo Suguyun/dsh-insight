@@ -773,7 +773,7 @@ function cdpWsEvaluate(wsUrl, expression, timeoutMs = 10000) {
  * 按“目标身份”而非 URL 匹配：chrome.debugger.getTargets() 给出每个目标的
  * tabId 与 DevTools 目标 id，而 /json/list 的 webSocketDebuggerUrl 末段正是
  * 同一个 id，两者做一次 id 连接即可唯一确定标签页。URL 匹配做不到这一点
- * ——同 URL 的两个标签页、内嵌 iframe（本扩展侧栏里的 dsh 界面就是）、
+ * ——同 URL 的两个标签页、内嵌 iframe（例如扩展页面里嵌入的 iframe）、
  * 以及导航中 URL 漂移都会让它选错或选不到。
  */
 async function cdpRemoteEvaluate(tabId, expression) {

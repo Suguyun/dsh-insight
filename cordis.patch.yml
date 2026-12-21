@@ -25,7 +25,8 @@
       #   redactCredentials: false
 
     # 划词解读的宿主半边：注册精确路由 POST /dsh-insight。
-    # 扩展的「划词即解读」功能依赖它；不挂这一行，划词会直接失败。
+    # 扩展选「本机 DSH」引擎（或自动且未填 API Key）时，划词解读依赖它；
+    # 不挂这一行，本机 DSH 模式的解读会失败。只用内置 API 引擎时不需要。
     - id: dsh-insight-selection
       name: 'dsh-insight/host/insight.js'
 

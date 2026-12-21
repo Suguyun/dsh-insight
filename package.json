@@ -1,8 +1,8 @@
 {
   "name": "dsh-insight",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
-  "description": "DeepSeek Harness (dsh) 浏览器伴侣：网页划词解读、侧栏多轮追问、Markdown 渲染，并让 dsh 智能体读取当前页面、抓取网络请求、驱动浏览器。",
+  "description": "DeepSeek Harness (dsh) 浏览器伴侣：网页划词解读（内置 API 直连或本机 DSH）、侧栏多轮追问、Markdown 浮窗，并让 dsh 智能体读页面、抓包、驱动浏览器。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -13,6 +13,7 @@
     "browser",
     "browser-agent",
     "browser-automation",
+    "openai-compatible",
     "selection",
     "insight"
   ],

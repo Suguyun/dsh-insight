@@ -71,11 +71,12 @@
             <h2>本机 DSH 连接</h2>
           </div>
           <div class="field">
-            <label for="dshUrl">dsh 网页界面地址</label>
+            <label for="dshUrl">本机 DSH 地址</label>
             <input id="dshUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:3080" />
             <p class="hint">
               运行中的 <code>dsh web</code> 地址。浏览器桥接连接到
-              <code>ws://该主机/dsh-insight/bridge</code>，「dsh 界面」按钮从该地址嵌入完整界面。
+              <code>ws://该主机/dsh-insight/bridge</code>；本机 DSH 引擎的解读和
+              <code>browser_*</code> 智能体工具依赖它。只用内置 API 引擎时可不填。
             </p>
           </div>
         </div>

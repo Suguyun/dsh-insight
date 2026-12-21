@@ -85,13 +85,16 @@ function install() {
   console.log(`    ${dst}\n`);
   console.log("  manifest.json is at the root of that directory — select it, not its parent.\n");
   console.log("Next steps:");
-  console.log("  1. Make sure `dsh web` is running (default http://127.0.0.1:3080).");
-  console.log("     If you have not added the host plugins yet, run once:");
-  console.log("       dsh plugin --profile web add dsh-insight");
-  console.log("     then restart dsh so the new plugin rows load.");
-  console.log("  2. Open chrome://extensions (Edge: edge://extensions), turn on Developer");
+  console.log("  1. Open chrome://extensions (Edge: edge://extensions), turn on Developer");
   console.log('     mode, click "Load unpacked", and select the directory printed above.');
-  console.log("  3. Click the dsh-insight toolbar icon to open the side panel.\n");
+  console.log("  2. Click the dsh-insight toolbar icon to open the side panel.");
+  console.log("  3. In the side panel, open Settings → Model (设置 → 模型) and choose an engine:");
+  console.log("     - Built-in API: select 内置 API (or 自动) and fill in the API URL, key and model.");
+  console.log("       No dsh host install is needed for this engine.");
+  console.log("     - Local DSH (本机 DSH): make sure `dsh web` is running (default http://127.0.0.1:3080),");
+  console.log("       and install the host half once:");
+  console.log("         dsh plugin --profile web add dsh-insight");
+  console.log("       then restart dsh so the new plugin rows load.\n");
   console.log("Re-run `dsh-insight install` after upgrading the package to refresh these files.");
 }
 
@@ -103,7 +106,8 @@ function uninstall() {
   } else {
     console.log(`Nothing to remove at ${dst}`);
   }
-  console.log("Also remove the extension in chrome://extensions, and run");
+  console.log("Also remove the extension in chrome://extensions. If you installed the");
+  console.log("host half, run");
   console.log("  dsh plugin --profile web remove dsh-insight");
   console.log("to unwire the host plugins.");
 }
@@ -117,7 +121,8 @@ Usage:
   dsh-insight uninstall   remove that directory
   dsh-insight help        show this help
 
-The dsh host plugins are managed separately:
+The dsh host plugins (optional; needed for the Local DSH engine and browser_* tools)
+are managed separately:
   dsh plugin --profile web add dsh-insight`);
 }
 

@@ -3,6 +3,13 @@
 本项目 fork 自 [stuarthu/dsh-chrome](https://github.com/stuarthu/dsh-chrome) v0.1.3（MIT）。
 以下记录本 fork 相对上游的全部变更。
 
+## 0.2.4
+
+### 文档
+
+- 按最终形态重写中英文 README 与项目描述，明确两种用法：内置 API 引擎只需安装扩展；本机 DSH 引擎与 `browser_*` 工具再安装宿主半边。
+- 修正设置页「本机 DSH 连接」、`cordis.patch.yml` 与 CLI 安装提示中残留的旧版界面说明，并补充 `insight_card_size` 等设置项说明。
+
 ## 0.2.3
 
 ### 修复
